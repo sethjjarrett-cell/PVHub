@@ -39,12 +39,20 @@ Everything below is only needed if you want to change the code or host it online
 | 11 | Short circuit | Fault levels and the adiabatic withstand check, with curves |
 | 12 | Yield report | Pulls ERA5 / PVGIS, states expected generation, trades pitch against cable |
 | 13 | Batch analyser | Reads a PVsyst batch results CSV and recommends a tilt and pitch |
+| — | Rooftop CAD | A PVcase RoofMount DXF in (or roofs drawn): heights checked, modules made flush, coplanar roofs merged, modules, strings, trays and inverters placed, every cable routed in 3D; a BOM, a schedule and a DXF back out for AutoCAD and PVcase |
 
 Three interface modes, top right:
 
 - **Stupid** — draw a boundary, read the answer. Sensible defaults everywhere else.
 - **Simple** — the full workflow, essential inputs only.
 - **Engineer** — everything.
+
+**Rooftop CAD** has its own workspace on the landing page (and sits in the Roof group of the
+preliminary tool). `ROOFTOP_CAD_BRIEF.md` is the brief it was built from. It reads and writes
+the data PVcase keeps in the drawing; PVcase itself has no API to call. It writes DXF, not DWG:
+open the file in AutoCAD and save it as DWG. The file you import is never changed — flush and
+merge write numbered working copies — and the exported drawing is audited from the saved file
+before you take it away. "Load the worked example" shows the whole chain on a synthetic site.
 
 Use **Save project** / **Open** in the header to keep work between sessions
 (a single `.json` file holding parameters, boundary, terrain and comparison runs).

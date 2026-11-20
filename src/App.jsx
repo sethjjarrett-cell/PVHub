@@ -25,6 +25,7 @@ import {
 import { defaultNetwork } from "./faultNetwork.js";
 import { BessTab } from "./BessTool.jsx";
 import { RoofDesignerTab, ROOF_PLANE_DEFAULT } from "./RoofDesigner.jsx";
+import { RooftopCadTab, ROOFTOP_DEFAULT } from "./RooftopCad.jsx";
 import { CostingTab, COSTING_DEFAULT } from "./CostingTool.jsx";
 import { analyseTrenches, layoutToDxf } from "./layoutDxf.js";
 import { parseDxf as readDxf, pickOutline, routeLengths } from "./dxfRead.js";
@@ -7717,6 +7718,7 @@ export default function App() {
   };
   const [bess, setBess] = useState(BESS_GROUND);
   const [rdesign, setRdesign] = useState({ active: 0, planes: [ROOF_PLANE_DEFAULT] });
+  const [rtop, setRtop] = useState(ROOFTOP_DEFAULT);
   const [costing, setCosting] = useState(COSTING_DEFAULT);
   const [roof, setRoof] = useState({ planes: [
     { name: "South pitch", len: 8, wid: 6, roofPitch: 35, azimuth: 180,
@@ -7734,7 +7736,7 @@ export default function App() {
     const data = {
       app: "PVhub", version: 1, saved: new Date().toISOString(),
       pvMod, pvInv, elec, frame, ilrCap, uiMode, rates, siteLoc, cables, report, batch,
-      mount, workspace, bess, roof, rdesign, costing,
+      mount, workspace, bess, roof, rdesign, costing, rtop,
       layout: reg.current.layout?.get(), shade: reg.current.shade?.get(),
     };
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
@@ -7760,6 +7762,7 @@ export default function App() {
         if (d.bess) setBess({ ...(d.mount === "roof" ? BESS_ROOF : BESS_GROUND), ...d.bess });
         if (d.roof) setRoof(d.roof);
         if (d.rdesign) setRdesign(d.rdesign);
+        if (d.rtop) setRtop({ ...ROOFTOP_DEFAULT, ...d.rtop });
         if (d.costing) setCosting({ ...COSTING_DEFAULT, ...d.costing });
         if (d.rates) setRates(ratesFromSaved(d.rates));
         if (d.siteLoc) setSiteLoc(d.siteLoc);
@@ -7788,7 +7791,7 @@ export default function App() {
     ["cdc", "DC cable"], ["cac", "AC cable"], ["cmv", "MV cable"], ["csc", "Short circuit"],
     ["cnet", "Fault study"],
     ["report", "Yield report"], ["batch", "Batch analyser"], ["bess", "Battery"],
-    ["roof", "Roof area"], ["rdesign", "Roof designer"], ["cost", "Costing"],
+    ["roof", "Roof area"], ["rdesign", "Roof designer"], ["rtop", "Rooftop CAD"], ["cost", "Costing"],
     ["track", "Tracker"], ["guided", "Guided flow"],
   ];
   /* Ground mount is the full tool. Roof mount drops what a roof does not
@@ -7807,7 +7810,7 @@ export default function App() {
   const GROUPS_ROOF = [
     ["Technologies", ["module", "inverter", "frame"]],
     ["Calculations", ["string", "clip"]],
-    ["Roof", ["roof", "rdesign"]],
+    ["Roof", ["roof", "rdesign", "rtop"]],
     ["Cables", ["cdc", "cac", "csc", "cnet"]],
     ["Yield & Summary", ["shade", "report", "bess", "cost", "track", "summary"]],
   ];
@@ -7846,6 +7849,14 @@ export default function App() {
         + "Reads PVsyst .PAN and .OND files directly.",
       note: "Four tabs. No site, layout or cable work.",
       groups: [["Technologies", ["module", "inverter"]], ["Calculations", ["string", "clip"]]] },
+    { id: "rooftop", name: "Rooftop CAD", short: "Rooftop",
+      blurb: "A PVcase RoofMount DXF in, or roofs drawn here: heights and slopes checked, "
+        + "modules made flush, coplanar roofs merged into one PV area, modules, strings, trays, "
+        + "walkways and inverters placed, and every DC and AC cable routed along its real 3D path. "
+        + "Out comes a BOM, a per-string schedule and a DXF that opens in AutoCAD and goes back "
+        + "into PVcase, audited from the saved file.",
+      note: "One tab, 2D CAD and a 3D view. Multi-roof.",
+      groups: [["Rooftop", ["rtop"]]] },
     { id: "yield", name: "Shading and yield", short: "Yield",
       blurb: "Row pitch against shading loss, the PVGIS pull for a real year, expected "
         + "generation, and the trade-off between a wider pitch and the ground it costs. "
@@ -7892,7 +7903,7 @@ export default function App() {
   const LANDING_GROUPS = [
     { id: "design", name: "Plant design",
       blurb: "Lay the site out, and find out what it generates.",
-      tools: ["guided", "prelim", "layout", "yield"] },
+      tools: ["guided", "prelim", "layout", "rooftop", "yield"] },
     { id: "size", name: "Sizing tools",
       blurb: "Strings, cables and batteries worked out against the standards.",
       tools: ["string", "cable", "bess"], planned: ["loadflow"] },
@@ -8462,6 +8473,9 @@ export default function App() {
       </div>
       <div style={{ flex: 1, minHeight: 0, display: tool === "rdesign" ? "flex" : "none" }}>
         <RoofDesignerTab mod={pvMod} inv={pvInv} elec={elec} st={rdesign} set={setRdesign} />
+      </div>
+      <div style={{ flex: 1, minHeight: 0, display: tool === "rtop" ? "flex" : "none" }}>
+        <RooftopCadTab st={rtop} set={setRtop} mod={pvMod} />
       </div>
       <div style={{ flex: 1, minHeight: 0, display: tool === "roof" ? "flex" : "none" }}>
         <RoofAreaTab mod={pvMod} inv={pvInv} elec={elec} st={roof} set={setRoof}

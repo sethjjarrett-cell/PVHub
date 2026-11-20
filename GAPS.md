@@ -580,6 +580,50 @@ above half the site, and does nothing more.
 **Recommendation.** Run it on a real site and compare the result with the map. Collapse a
 kind's zone cards into one group when there are more than a handful.
 
+### G46. The PVcase reader has only seen a synthetic drawing
+
+`src/pvcaseRoof.js` follows the structure set out in `ROOFTOP_CAD_BRIEF.md` (verified there on
+PVcase 1.57) and the reference scripts, and the fixture is built to that structure. No real
+RoofMount export has passed through it in this repository, because none may be committed. Every
+file the rooftop tests write reads in ezdxf with a clean audit; none has been opened in AutoCAD
+or taken back into PVcase from here.
+
+**Recommendation.** Take a real export through import, flush, merge and export privately, open
+the result in AutoCAD LT and in PVcase, and turn whatever differs into a synthetic fixture.
+
+### G47. Trays and walkways are drawn by hand
+
+The rooftop tool checks every agreed tray and walkway rule and routes every cable along what is
+drawn, but it does not lay the trays out. A router would put a lane at the row ends of each
+inverter's strings, keep it 200 mm off the modules, swap lanes where two trunks would cross, and
+bring each in over its door head, all of which the checks already measure.
+
+### G48. A PVcase roof's heights are not edited here
+
+Drawn roofs couple pitch and corner heights both ways; a PVcase roof is checked, made flush and
+merged, but its edge heights are edited in PVcase. Writing a height back means updating the
+edge's label, the slope arrow and the roof mesh together, which is the merge's own machinery.
+
+### G49. Stringing follows rows along the building
+
+Rows are found along the building's u axis and paired in order, so a string does not turn a
+corner, cannot pair rows that are not aligned, and leftovers are reported rather than collected
+into a string of their own. Inverters are given strings greedily by which tray each string's axis
+meets first, which keeps cables short but does not balance inverters against each other.
+
+### G51. The rooftop canvas is a light CAD, not a full one
+
+Snaps are endpoint, midpoint, grid and ortho along the building axes; there is no
+perpendicular or intersection snap yet. There is no split-roof tool (merge exists), and grips
+edit one vertex at a time. Typed input takes absolute metres, relative millimetres along the
+building axes, and a length along the cursor's direction.
+
+### G50. The 3D view has been checked in headless Chromium only
+
+It renders there (read back from the WebGL buffer) and its controls are three.js's own
+`OrbitControls`, which handle touch. It has not been tried on a phone's GPU, and a very large
+roof sends every module as its own mesh, which will want instancing before it gets slow.
+
 ## Severity 4 — Polish
 
 ### G12. No favicon

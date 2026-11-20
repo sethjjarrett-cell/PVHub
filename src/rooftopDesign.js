@@ -51,6 +51,7 @@ export function workDesign(design) {
   const spec = design.spec;
   const modules = design.modules || [];
   const roomOf = (id) => (design.rooms || []).find((r) => r.id === id) || null;
+  for (const r of design.rooms || []) if (r.floorZ == null) findings.push({ severity: "error", rule: "level", ids: [r.id], msg: `${r.label || r.id} has no floor level. Enter it: inverter and DB rooms are often at ground level inside the building, not at roof level, and the trays and drops depend on it` });
   for (const p of design.parapets || []) if (p.status !== "surveyed") findings.push({ severity: "assumption", rule: "parapet", ids: [p.id], msg: `Parapet ${p.label || p.id}: ${p.heightAboveRoof ?? 0.5} m above the higher roof is assumed until surveyed` });
   // strings
   const N = design.stringing?.N;
