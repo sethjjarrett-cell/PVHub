@@ -225,6 +225,32 @@ export function guid(rand = Math.random) {
 }
 const fmtH = (z) => (z >= 0 ? "+" : "") + z.toFixed(2);
 
+/* A stable PvRoofID for a roof drawn in PVhub, so a re-export finds and replaces it. */
+export function roofGuidFor(key) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  const hex = [];
+  for (let k = 0; k < 4; k++) {
+    for (const ch of `${key}#${k}`) { h1 = Math.imul(h1 ^ ch.charCodeAt(0), 16777619) >>> 0; h2 = Math.imul(h2 + ch.charCodeAt(0), 2246822507) >>> 0; }
+    hex.push(((h1 ^ h2) >>> 0).toString(16).padStart(8, "0"));
+  }
+  const s = hex.join("");
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-4${s.slice(13, 16)}-8${s.slice(17, 20)}-${s.slice(20, 32)}`;
+}
+
+/* Remove a PVcase roof and everything that names it (not its modules), in the safe order: the
+ * group first, then its members and the rest. Returns what was left because something else
+ * still uses it. */
+export function removePvcaseRoof(doc, id) {
+  const skipped = [];
+  for (const g of doc.groups()) {
+    const members = g.members.map((h) => doc.byHandle(h)).filter(Boolean);
+    if (members.some((m) => pv(doc, m, "PvRoofID") === id)) doc.removeGroup(g.name);
+  }
+  const gone = doc.entities().filter((r) => doc.get(r, 8) !== L.modules && refersTo(doc, r, id));
+  for (const r of gone) { try { doc.remove(r); } catch (e) { skipped.push(`${r.t[0][1]} ${DxfDoc.handleOf(r)}`); } }
+  return { removed: gone.length - skipped.length, skipped };
+}
+
 /* The closed polyface PVcase draws for a roof: walls as quads from `baseZ` up to the plane, top
  * and bottom as ear-clipped triangles with every edge index negative, so the triangulation does
  * not plot as stray diagonals across the roof. */
