@@ -14,6 +14,11 @@ first: its house rules (one state tree, pure modules plus a thin tab, tests in
 Do not put any client drawing, name or coordinate into this repository. It publishes to
 GitHub Pages. Build fixtures synthetically (see Phase 0).
 
+Worked Python prototypes of the main operations (roof merge, flush fix, draping, cable
+routing, audit) are in `tools/dxf-reference/`, with a README mapping each to the sections
+below. They are project-specific examples: read them for the method, build the general
+version in `src/`.
+
 ---
 
 ## 1. What "use PVcase functions" can and cannot mean
