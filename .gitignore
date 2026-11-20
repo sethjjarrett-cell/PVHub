@@ -9,3 +9,5 @@ tools/dxf-reference/site_frame.json
 tools/dxf-reference/*.dxf
 tools/dxf-reference/*.csv
 tools/dxf-reference/strings.json
+__pycache__/
+*.pyc
