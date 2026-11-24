@@ -46,6 +46,20 @@ export function checkIntegrity(doc) {
   }
   const exists = (h) => h === "0" || seen.has(h);
 
+  // 1b. symbol names AutoCAD will accept. A comma in a layer name looks harmless and makes LT
+  // refuse the whole drawing at "Press ENTER to continue": the -LAYER command reads commas as a
+  // list separator, so a name carrying one cannot exist. Anonymous blocks (*U, *Model_Space) are
+  // the one place a leading * is legal, and a STYLE that loads a shape file (70 bit 1) has no name.
+  for (const tb of ["LAYER", "LTYPE", "STYLE", "DIMSTYLE", "UCS", "VIEW", "VPORT", "BLOCK_RECORD", "APPID"]) {
+    for (const r of doc.table(tb)?.entries || []) {
+      const name = doc.get(r, 2) ?? "";
+      const bad = name.replace(tb === "BLOCK_RECORD" || tb === "VPORT" ? /^\*/ : /^$/, "").match(/[<>/\\":;?*|,=`]/);
+      if (bad) err(r, `${tb} "${name}" contains "${bad[0]}", which AutoCAD does not allow in a name`);
+      else if (!name.trim() && !(tb === "STYLE" && (Number(doc.get(r, 70)) & 1))) err(r, `${tb} ${DxfDoc.handleOf(r)} has no name`);
+      else if (name.length > 255) err(r, `${tb} "${name.slice(0, 40)}..." is longer than 255 characters`);
+    }
+  }
+
   const rootDict = doc.section("OBJECTS")?.recs[0] || null;
   const appids = new Set((doc.table("APPID")?.entries || []).map((r) => (doc.get(r, 2) || "").toUpperCase()));
   const layers = new Set((doc.table("LAYER")?.entries || []).map((r) => (doc.get(r, 2) || "").toUpperCase()));

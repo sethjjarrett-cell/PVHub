@@ -90,7 +90,9 @@ function tagsFromBinary(bytes) {
     const k = tagKind(c);
     let v;
     if (k === "s") v = str();
-    else if (k === "d") { const x = dv.getFloat64(p, true); v = Number.isFinite(x) ? fmtNum(x) : String(x); p += 8; }
+    // PVcase leaves NaN in some vertex heights and AutoCAD writes it with the sign bit set; keep
+    // the sign so an untouched file still comes back byte for byte.
+    else if (k === "d") { const x = dv.getFloat64(p, true); v = Number.isFinite(x) ? fmtNum(x) : (Number.isNaN(x) && dv.getUint8(p + 7) & 0x80 ? "-NaN" : String(x)); p += 8; }
     else if (k === "i16") { v = String(dv.getInt16(p, true)); p += 2; }
     else if (k === "i32") { v = String(dv.getInt32(p, true)); p += 4; }
     else if (k === "i64") { v = dv.getBigInt64(p, true).toString(); p += 8; }
@@ -608,7 +610,7 @@ export class DxfDoc {
       const code = new Uint8Array(2); new DataView(code.buffer).setUint16(0, c, true); push(code);
       const k = tagKind(c);
       if (k === "s") { push(enc.encode(v)); push(new Uint8Array([0])); }
-      else if (k === "d") { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, Number(v), true); push(b); }
+      else if (k === "d") { const b = new Uint8Array(8); const dv = new DataView(b.buffer); dv.setFloat64(0, Number(v), true); if (v === "-NaN") dv.setUint8(7, dv.getUint8(7) | 0x80); push(b); }
       else if (k === "i16") { const b = new Uint8Array(2); new DataView(b.buffer).setInt16(0, parseInt(v, 10), true); push(b); }
       else if (k === "i32") { const b = new Uint8Array(4); new DataView(b.buffer).setInt32(0, parseInt(v, 10), true); push(b); }
       else if (k === "i64") { const b = new Uint8Array(8); new DataView(b.buffer).setBigInt64(0, BigInt(v.trim()), true); push(b); }

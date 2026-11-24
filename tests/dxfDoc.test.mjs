@@ -58,6 +58,10 @@ console.log('--- round trip ---');
   const bin = d.toBinary(), b = parseDxfDoc(bin);
   ok('a binary file with a code 450 reads back in step (the tag after it intact)', b.entities({ type: 'HATCH' }).some((h) => b.get(h, 1) === 'AFTER'));
   ok('...and round-trips byte for byte', (() => { const o = b.toBinary(); return o.length === bin.length && o.every((x, i) => x === bin[i]); })());
+  // a NaN with its sign bit set (how AutoCAD writes the NaN heights PVcase leaves) comes back as it was
+  const neg = Uint8Array.from(bin); const at = (() => { const dv = new DataView(neg.buffer); for (let i = 22; i < neg.length - 10; i++) if (dv.getUint16(i, true) === 10 && neg[i + 2 + 8] === 20 && neg[i + 11] === 0) return i + 2; return -1; })();
+  if (at > 0) { neg.set([0, 0, 0, 0, 0, 0, 0xf8, 0xff], at); const o = parseDxfDoc(neg).toBinary(); ok('a negative NaN round-trips with its sign', o.length === neg.length && o.every((x, i) => x === neg[i])); }
+  else ok('a negative NaN round-trips with its sign (no double found to plant it in)', false);
 }
 
 console.log('--- editing in place ---');
@@ -157,6 +161,13 @@ console.log('--- the checker catches what AutoCAD refuses ---');
     const ins = doc.entities({ type: 'INSERT' })[0];
     doc.set(ins, 2, 'NO SUCH BLOCK');
     ok('an INSERT of an undefined block is caught', errsLike(checkIntegrity(doc), /block "NO SUCH BLOCK" is not defined/));
+  }
+  { // a comma in a layer name: LT refuses the drawing, and nothing else here noticed
+    const doc = fresh();
+    doc.ensureLayer('SOV - Ribs (extended, assumed)');
+    ok('a comma in a layer name is caught', errsLike(checkIntegrity(doc), /contains ","/));
+    const ok2 = fresh(); ok2.ensureLayer('SOV - Parapets (assumed 0.5 m)');
+    ok('...while brackets, dots and hyphens are not', checkIntegrity(ok2).ok, JSON.stringify(checkIntegrity(ok2).errors));
   }
 }
 
