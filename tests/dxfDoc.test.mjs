@@ -17,6 +17,8 @@ ok('a double is written so it reads back to the same double', [0.1, 1 / 3, 51230
 ok('a tiny double is not written in exponent form', !/e/i.test(fmtNum(3e-9)), fmtNum(3e-9));
 ok('a NaN is refused, never written', (() => { try { fmtNum(NaN); return false; } catch { return true; } })());
 ok('kinds: 10 double, 70 int16, 90 int32, 1004 binary, 330 string', tagKind(10) === 'd' && tagKind(70) === 'i16' && tagKind(90) === 'i32' && tagKind(1004) === 'bin' && tagKind(330) === 's');
+ok('kinds: 450-459 are int32 and 160-169 int64, per the DXF reference', [450, 453, 459].every((c) => tagKind(c) === 'i32') && tagKind(160) === 'i64' && tagKind(169) === 'i64');
+ok('a very small double keeps 17 significant digits', [-6.4e-9, 1.2345678901234567e-12, 3e-30].every((x) => Number(fmtNum(x)) === x), fmtNum(-6.4e-9));
 
 console.log('--- round trip ---');
 {
@@ -44,6 +46,18 @@ console.log('--- round trip ---');
   ok('POLYLINE vertices are kept as its kids', a.entities({ type: 'POLYLINE' }).every((r) => r.kids && r.kids[r.kids.length - 1].t[0][1] === 'SEQEND'));
   const d = diffDocs(a, b);
   ok('an untouched round trip diffs empty', !d.added.length && !d.removed.length && !d.changed.length, JSON.stringify(d).slice(0, 200));
+}
+{ // a section with tags before its first record (ACDSDATA, behind every 3DSOLID PVcase writes),
+  // and a HATCH carrying a code 450: the two things a real PVcase drawing tripped over
+  const acds = '  0\nSECTION\n  2\nACDSDATA\n 70\n2\n 71\n6\n  0\nACDSSCHEMA\n 90\n0\n  1\nAcDb3DSolid_ASM_Data\n  0\nENDSEC\n';
+  const hatch = '  0\nHATCH\n  5\nA1\n330\n1F\n100\nAcDbEntity\n  8\n0\n100\nAcDbHatch\n450\n0\n451\n0\n452\n1\n453\n2\n  1\nAFTER\n';
+  const src = DXF_TEMPLATE_2018.replace('  2\nENTITIES\n', '  2\nENTITIES\n' + hatch).replace(/  0\nEOF\n?$/, acds + '  0\nEOF\n');
+  const d = parseDxfDoc(src);
+  ok('a section that opens with tags before its first record is read', !!d.section('ACDSDATA'));
+  ok('...and written back with its records, not just its opening tags', d.toAscii() === src);
+  const bin = d.toBinary(), b = parseDxfDoc(bin);
+  ok('a binary file with a code 450 reads back in step (the tag after it intact)', b.entities({ type: 'HATCH' }).some((h) => b.get(h, 1) === 'AFTER'));
+  ok('...and round-trips byte for byte', (() => { const o = b.toBinary(); return o.length === bin.length && o.every((x, i) => x === bin[i]); })());
 }
 
 console.log('--- editing in place ---');

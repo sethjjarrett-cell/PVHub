@@ -27,8 +27,10 @@ export function tagKind(c) {
       (c >= 460 && c <= 469) || (c >= 1010 && c <= 1059)) return "d";
   if ((c >= 60 && c <= 79) || (c >= 170 && c <= 179) || (c >= 270 && c <= 289) ||
       (c >= 370 && c <= 389) || (c >= 400 && c <= 409) || (c >= 1060 && c <= 1070)) return "i16";
-  if ((c >= 90 && c <= 99) || (c >= 420 && c <= 429) || (c >= 440 && c <= 449) || c === 1071) return "i32";
-  if ((c >= 160 && c <= 169) || (c >= 450 && c <= 459)) return "i64";
+  // 450-459 are 32-bit ("Long" in the DXF reference); reading them as 64-bit desynchronises a
+  // binary file at the first HATCH or IMAGE carrying one, and everything after it is noise.
+  if ((c >= 90 && c <= 99) || (c >= 420 && c <= 429) || (c >= 440 && c <= 459) || c === 1071) return "i32";
+  if (c >= 160 && c <= 169) return "i64";
   if (c >= 290 && c <= 299) return "i8";
   if ((c >= 310 && c <= 319) || c === 1004) return "bin";
   return "s";
@@ -45,9 +47,11 @@ const stdCode = (c) => String(c).padStart(3, " ");
 export function fmtNum(x) {
   if (typeof x === "string") return x;
   if (!Number.isFinite(x)) throw new Error(`dxfDoc: refusing to write a non-finite number (${x})`);
-  if (Math.abs(x) < 1e-14) return "0.0";
+  if (Math.abs(x) < 1e-80) return "0.0";
   let s = String(x);
-  if (/e-/i.test(s)) s = x.toFixed(17).replace(/0+$/, "").replace(/\.$/, ".0");
+  // A small number's fixed form needs 17 significant digits after its leading zeros, not 17
+  // decimals: toFixed(17) kept about eight of a 1e-9 and the value no longer read back.
+  if (/e-/i.test(s)) s = x.toFixed(Math.min(100, 17 + Math.ceil(-Math.log10(Math.abs(x))))).replace(/0+$/, "").replace(/\.$/, ".0");
   return /[.e]/i.test(s) ? s : s + ".0";
 }
 const fmtInt = (x) => String(Math.round(Number(x)));
@@ -146,7 +150,9 @@ export function parseDxfDoc(input) {
             if (t[1] === "SEQEND") parent = null;
           } else sec.recs.push(cur);
         } else if (cur) cur.t.push(t);
-        else throw new Error(`dxfDoc: tag ${t[0]} before the first entity in ${name}`);
+        // ACDSDATA (the ACIS data behind 3DSOLIDs, which PVcase writes its modules as) opens with
+        // 70/71 before its first record. Kept as the section's head, written back where it was.
+        else (sec.head ||= []).push(t);
         i++;
         // A POLYLINE's own tags end where the next 0 begins; only then do we know it has kids.
         if (cur && !parent && i < tags.length && tags[i][0] === 0 && (sec.name === "ENTITIES" || sec.name === "BLOCKS") &&
@@ -582,7 +588,7 @@ export class DxfDoc {
     for (const s of this.sections) {
       yield* s.open;
       if (s.head) yield* s.head;
-      else for (const r of s.recs) { yield* r.t; if (r.kids) for (const k of r.kids) yield* k.t; }
+      for (const r of s.recs) { yield* r.t; if (r.kids) for (const k of r.kids) yield* k.t; }
       yield s.close;
     }
     yield this.eof;
