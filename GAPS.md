@@ -624,6 +624,11 @@ confirming against a real copy: the aluminium buried ratings cited as B.52.4 D1/
 grouping cited as B.52.19A. The viewer is the check: if a value is not on the row it expected,
 it says so.
 
+The page appears inline under each table in the DC tab's C5 (and under the resistance in C6),
+not in a separate section, so a reader checking a factor sees the standard's page beside PVhub's
+copy of the table. Until a PDF is loaded the place where the page goes says so and offers the
+load; the page cannot be there by default, because the standard cannot be shipped.
+
 **Recommendation.** Open each DC lookup against a licensed copy once and correct
 `cableRefs.js` where the viewer reports a miss; then extend the viewer to the AC and MV tabs,
 which already cite from the same list.

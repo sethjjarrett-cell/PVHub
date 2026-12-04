@@ -43,8 +43,8 @@ import {
 } from "./cableData.js";
 import { dcCableWorkbook, acCableWorkbook, mvCableWorkbook } from "./cableWorkbook.js";
 import { downloadXlsx } from "./xlsx.js";
-import { StandardViewer } from "./StandardViewer.jsx";
-import { baseRef, tempRef, groupRef, soilRef, depthRef, rRef, tableRows } from "./cableRefs.js";
+import { StandardBar, StandardPage } from "./StandardViewer.jsx";
+import { STD, baseRef, tempRef, groupRef, soilRef, depthRef, rRef, tableRows } from "./cableRefs.js";
 import { wantFromBracket } from "./standardFind.js";
 
 /* The download that hands the tab's calculation over as an Excel workbook to check by hand. */
@@ -698,6 +698,9 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
   const { chain, plan } = evs[focus];
   const buried = focus !== "air";
   const spacingOpts = spacingOptionsFor(focus);
+  /* DC only, for now: the page of the standard under each table, for the method shown. */
+  const pages = kind === "dc" ? Object.fromEntries(dcLookups(evs[focus], row, focus, st).map((l) => [l.id, l])) : null;
+  const pageOf = (id) => pages?.[id] ? <StandardPage key={`${id}-${focus}`} lookup={pages[id]} /> : null;
 
   return (<>
     <Section code={code(0)} title="Site conditions">
@@ -851,6 +854,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             manual={chain.baseManual} manualValue={chain.base} autoValue={chain.baseAuto}
             alsoPicks={METHODS.filter((m) => m.value !== focus).map((m) => ({
               install: m.value, size: st.rows[m.value].size }))} />
+          {pageOf("base")}
         </RefCard>
 
         <RefCard emphasis={!chain.fTemp.exact || chain.fTemp.manual}
@@ -860,6 +864,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             : "IEC 60364-5-52 Table B.52.15, XLPE, 20 °C base"}>
           <Table1D table={chain.tempTable} xLabel="°C" yLabel="factor" bracket={chain.fTemp}
             fmtX={(v) => `${v}`} />
+          {pageOf("temp")}
         </RefCard>
 
         {chain.groupRows && (
@@ -872,6 +877,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             <TableGroup rows={chain.groupRows}
               cols={focus === "air" ? [{ value: "f", label: "factor" }] : spacingOpts}
               activeCol={chain.groupCol} circuits={plan.perTrench} bracket={chain.fGroup} />
+            {pageOf("group")}
           </RefCard>
         )}
 
@@ -880,10 +886,12 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             title="Soil thermal resistivity"
             source="IEC 60364-5-52 Table B.52.16, 2.5 K·m/W base">
             <Table1D table={chain.soilTable} xLabel="K·m/W" yLabel="factor" bracket={chain.fSoil} />
+            {pageOf("soil")}
           </RefCard>
           <RefCard emphasis={!chain.fDepth.exact || chain.fDepth.manual} title="Burial depth"
             source={`IEC 60287 derived, 0.8 m base, ${row.size <= 185 ? "≤185" : ">185"} mm² column`}>
             <Table1D table={chain.depthTable} xLabel="m" yLabel="factor" bracket={chain.fDepth} />
+            {pageOf("depth")}
           </RefCard>
         </>)}
       </div>
@@ -894,7 +902,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
 /* What the standard viewer is asked to find for one DC installation method: each table value
  * the derating used, the row(s) it came from and how it was used. */
 const SPACING_HEAD = { touching: ["Nil", "touching"], dia: ["diameter"], s0125: ["0,125", "0.125"], s025: ["0,25", "0.25"], s05: ["0,5", "0.5"], s10: ["1,0", "1.0"] };
-function dcLookups(ev, row, install, st, r20) {
+function dcLookups(ev, row, install, st) {
   const { chain, plan } = ev;
   const fmt3 = (v) => (v == null ? null : Number(v.toFixed(4)));
   const statusOf = (br) => (br.manual ? "manual" : br.lo && br.hi && br.lo[0] !== br.hi[0] ? "interp" : "exact");
@@ -926,23 +934,8 @@ function dcLookups(ev, row, install, st, r20) {
     L.push({ id: "depth", label: "Depth factor", ref: depthRef(), used: fmt3(chain.fDepth.value), status: statusOf(chain.fDepth),
       how: `${howOf(chain.fDepth, " m")}, at ${st.depth} m`, want: wantFromBracket(chain.fDepth), table: null });
   }
-  if (st.rMode !== "manual" && r20 != null) {
-    const rr = rRef("dc");
-    L.push({ id: "r20", label: "Conductor resistance at 20 °C", ref: rr, unit: "Ω/km", used: Number((r20 * 1000).toPrecision(4)), status: "exact",
-      how: `the ${st.vdSize} mm² row (volt drop size)`, want: [{ key: st.vdSize, value: Number((r20 * 1000).toPrecision(4)) }], colHint: rr.colHint, table: tableRows("dc", "r") });
-  }
   return L;
 }
-function DcStandardCheck({ st, iDesign, r20 }) {
-  const [method, setMethod] = useState("duct");
-  const ev = evaluateRow(st.rows[method], method, st, DC_CCC, "dc", iDesign);
-  const lookups = dcLookups(ev, st.rows[method], method, st, r20);
-  return (<>
-    <Sel label="Installation method" value={method} onChange={setMethod} options={METHODS.map((m) => ({ value: m.value, label: m.label }))} />
-    <StandardViewer key={method} lookups={lookups} />
-  </>);
-}
-
 export function CableDcTab({ mod, elec, st, set, standalone = false }) {
   const isc = st.iscOv ?? mod.isc;
   const imp = st.impOv ?? mod.imp;
@@ -978,6 +971,7 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
         CABLE SIZING — DC STRING / ARRAY (H1Z2Z2-K COPPER, XLPO, 2 LOADED CONDUCTORS)
       </div>
       <WorkbookButton onClick={exportXlsx} what="The DC calculation for all three installation methods and the volt drop." />
+      <StandardBar stds={[STD.lv, STD.r]} what="every table in C5, and the resistance in C6," />
 
       {standalone ? (
         /* Nothing upstream to import from, so these are plain inputs.
@@ -1080,6 +1074,11 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
             result={fmt((rUse ?? 0) * 1000, 4)} unit="mΩ/m"
             why="IEC 60228 tabulates the maximum resistance at 20 °C. A loaded solar cable in the sun sits far above that, and volt drop taken from the 20 °C value under-reads by about 1 % for every 2.5 °C. H1Z2Z2-K uses fine-strand tinned class 5 copper, which is around 18 % more resistive than solid copper of the same nominal area." />
         )}
+        {st.rMode === "table" && r20 != null && (() => {
+          const rr = rRef("dc"), v = Number((r20 * 1000).toPrecision(4));
+          return <StandardPage key={`r20-${st.vdSize}`} lookup={{ id: "r20", label: "Conductor resistance at 20 °C", ref: rr, unit: "Ω/km", used: v,
+            status: "exact", how: `the ${st.vdSize} mm² row`, want: [{ key: st.vdSize, value: v }], colHint: rr.colHint }} />;
+        })()}
         <Working n="C6b" title="Total conductor length"
           formula="L_total = L_route × loop factor"
           sub={`${fmt(st.length, 0)} m × ${fmt(st.loop, 0)}`}
@@ -1104,15 +1103,6 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
           why={`Headroom is ${maxLen === null ? "—" : fmt(maxLen - st.length, 1)} m. Negative means the run is too long for this size: upsize the cable, split the string closer to the combiner, or accept the loss deliberately.`} />
       </Section>
 
-      <Section code="C7" title="Check each value against the standard">
-        <div className="readout" style={{ width: "100%" }}>
-          Every factor above was read from a table. Load your own copy of IEC 60364-5-52 (and
-          IEC 60228 for the resistance) and each one opens the page it came from, the row marked and
-          the value picked out: green when read straight off a row, amber on both rows when
-          interpolated between them, blue where a hand-entered value replaced the table's.
-        </div>
-        <DcStandardCheck st={st} iDesign={iDesign} r20={r20} />
-      </Section>
     </Page>
   );
 }

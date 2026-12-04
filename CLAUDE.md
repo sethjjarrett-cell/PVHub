@@ -78,7 +78,8 @@ src/cableRefs.js       which standard, table and column every cable value comes 
                        for the working, the workbooks and the standard viewer — no React
 src/standardFind.js    finds a table, a row and a value in a standard's PDF text — no React
 src/standardStore.js   the user's own copies of the standards, held in IndexedDB on their device
-src/StandardViewer.jsx the page of the standard each DC cable value came from, marked
+src/StandardViewer.jsx the page of the standard under each DC cable table, scrolled to the row and
+                       marked; one load bar per tab, the loaded files shared by every page
 src/costing.js         the quote library, LCOE, NPV and IRR — no React, no prices in it
 src/CostingTool.jsx    Costing tab: quote library, ageing, escalation, LCOE, comparison
 src/bess.js            battery capacity chain and the 8,760-hour dispatch — no React
