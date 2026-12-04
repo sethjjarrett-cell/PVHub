@@ -358,6 +358,17 @@ function AutoField({ label, auto, value, onChange, dp = 3, unit = "", hint, disa
   );
 }
 
+/* One input, asked as a question, with a line on how to choose it. */
+function Ask({ hint, children }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "4px 14px", width: "100%",
+      padding: "2px 0 8px", borderBottom: `1px solid ${C.line}` }}>
+      <div style={{ flex: "0 1 230px", minWidth: 170 }}>{children}</div>
+      <div style={{ flex: "1 1 280px", font: "11px/1.5 system-ui", color: C.muted, paddingBottom: 3 }}>{hint}</div>
+    </div>
+  );
+}
+
 const METHODS = [
   { value: "air", label: "In air / tray" },
   { value: "duct", label: "Buried duct" },
@@ -477,16 +488,26 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
       {open && (
         <div style={{ padding: "10px 12px" }}>
           {/* The inputs that belong to this method alone. */}
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-            <Num label="Cables in parallel per pole" value={row.par} step={1} min={1}
-              onChange={(v) => upd({ par: v })} />
-            <Num label="Circuits routed together" value={row.circ} step={1} min={1}
-              onChange={(v) => upd({ circ: v })} />
-            <Num label="Other loaded circuits on the route" value={row.aux} step={1} min={0}
-              onChange={(v) => upd({ aux: v })} />
+          <div style={{ marginBottom: 10 }}>
+            <Ask hint={kind === "dc"
+              ? <><b>Count circuits, not cables or cores.</b> One string (its + and − cable) is one circuit. Count the strings sharing this {buried ? "trench" : "tray"}.</>
+              : <><b>Count circuits, not cables or cores.</b> One feeder is one circuit, however many cores it has. Count the feeders sharing this {buried ? "trench" : "tray"}.</>}>
+              <Num width="100%" label="Circuits routed together" value={row.circ} step={1} min={1}
+                onChange={(v) => upd({ circ: v })} />
+            </Ask>
+            <Ask hint={<>Two or more cables sharing one pole&#39;s current. <b>1 for a normal run.</b> Each extra cable counts as another circuit for grouping, which is added for you.</>}>
+              <Num width="100%" label="Cables in parallel per pole" value={row.par} step={1} min={1}
+                onChange={(v) => upd({ par: v })} />
+            </Ask>
+            <Ask hint={<>Anything else carrying current alongside, such as an auxiliary supply. <b>Earth, fibre and spare cores do not count.</b></>}>
+              <Num width="100%" label="Other loaded circuits on the route" value={row.aux} step={1} min={0}
+                onChange={(v) => upd({ aux: v })} />
+            </Ask>
             {buried && (
-              <Sel label="Spacing between circuits" value={row.spacing}
-                onChange={(v) => upd({ spacing: v })} options={spacingOpts} />
+              <Ask hint={<>Clear gap between neighbouring {focus === "duct" ? "ducts" : "cables"}. <b>Touching is the worst case</b>; a wider gap lifts the grouping factor.</>}>
+                <Sel width="100%" label="Spacing between circuits" value={row.spacing}
+                  onChange={(v) => upd({ spacing: v })} options={spacingOpts} />
+              </Ask>
             )}
           </div>
 
@@ -698,31 +719,64 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
   const { chain, plan } = evs[focus];
   const buried = focus !== "air";
   const spacingOpts = spacingOptionsFor(focus);
+  /* Clicking a row of a table uses it: the input it is looked up on moves to that row. */
+  const setRow = (install, patch) => set({ ...st, rows: { ...st.rows, [install]: { ...st.rows[install], ...patch } } });
+  const pick = {
+    base: (sz, mv = focus) => { setRow(mv, { size: sz }); if (mv !== focus) setRefMethod(mv); return `Using ${sz} mm² for ${METHODS.find((m) => m.value === mv)?.label.toLowerCase()}.`; },
+    temp: (t) => { set({ ...st, [focus === "air" ? "tAir" : "tGnd"]: t }); return `${focus === "air" ? "Air" : "Ground"} temperature set to ${t} °C.`; },
+    soil: (v) => { set({ ...st, soil: v }); return `Soil resistivity set to ${v} K·m/W.`; },
+    depth: (v) => { set({ ...st, depth: v }); return `Burial depth set to ${v} m.`; },
+    group: (n, col) => {
+      /* n is circuits per group; the input is circuits routed together, before parallels,
+         other circuits and trenches are applied, so work back to it. */
+      const c = Math.max(1, Math.round((n * plan.trenches - row.aux) / Math.max(1, row.par)));
+      setRow(focus, { circ: c, ...(col && col !== "f" ? { spacing: col } : {}) });
+      const got = Math.ceil((c * row.par + row.aux) / plan.trenches);
+      return got === n ? `Circuits routed together set to ${c}, so ${n} are grouped.`
+        : `Circuits routed together set to ${c}; with ${row.par} in parallel${row.aux ? ` and ${row.aux} other` : ""} that groups ${got}, the nearest to ${n}.`;
+    },
+  };
   /* DC only, for now: the page of the standard under each table, for the method shown. */
-  const pages = kind === "dc" ? Object.fromEntries(dcLookups(evs[focus], row, focus, st).map((l) => [l.id, l])) : null;
-  const pageOf = (id) => pages?.[id] ? <StandardPage key={`${id}-${focus}`} lookup={pages[id]} /> : null;
+  const keysOf = { base: table.map((r) => r.size), temp: chain.tempTable?.map((r) => r[0]),
+    group: chain.groupRows?.map((r) => r.circuits), soil: chain.soilTable?.map((r) => r[0]) };
+  const pages = kind === "dc" ? Object.fromEntries(dcLookups(evs[focus], row, focus, st).map((l) => [l.id, { ...l, keys: keysOf[l.id] || [] }])) : null;
+  const pageOf = (id) => pages?.[id] ? <StandardPage key={`${id}-${focus}`} lookup={pages[id]} onPick={pick[id] ? (k) => pick[id](k) : null} /> : null;
 
   return (<>
-    <Section code={code(0)} title="Site conditions">
-      <Num label="Air temperature" unit="°C" value={st.tAir} step={1}
-        onChange={(v) => set({ ...st, tAir: v })} />
-      <Num label="Ground temperature" unit="°C" value={st.tGnd} step={1}
-        onChange={(v) => set({ ...st, tGnd: v })} />
-      <Num label="Soil resistivity" unit="K·m/W" value={st.soil} step={0.1}
-        onChange={(v) => set({ ...st, soil: v })} />
-      <Num label="Burial depth" unit="m" value={st.depth} step={0.05}
-        onChange={(v) => set({ ...st, depth: v })} />
-      <div style={{ width: "100%", padding: "9px 11px", borderRadius: 6,
+    <Section code={code(0)} title="Where the cable runs">
+      <div style={{ width: "100%", font: "11px/1.5 system-ui", color: C.muted }}>
+        Air temperature sets the tray rating; the other three set the buried ones.
+      </div>
+      <Ask hint={<><b>The air around the cable, not the conductor</b>: the cable&#39;s own heating is
+        already in the table. Use the summer maximum where it runs; in full sun or under the modules
+        it is hotter than a shade reading. Table base 30 °C.</>}>
+        <Num width="100%" label="Air temperature (tray)" unit="°C" value={st.tAir} step={1}
+          onChange={(v) => set({ ...st, tAir: v })} />
+      </Ask>
+      <Ask hint={<><b>The soil at the burial depth, not the air above it</b>, in the warmest month.
+        Table base 20 °C.</>}>
+        <Num width="100%" label="Ground temperature (buried)" unit="°C" value={st.tGnd} step={1}
+          onChange={(v) => set({ ...st, tGnd: v })} />
+      </Ask>
+      <Ask hint={<><b>How easily the soil carries heat away; lower is better.</b> 2.5 K·m/W is the
+        table&#39;s base and a cautious figure. A thermal survey gives the real one.</>}>
+        <Num width="100%" label="Soil thermal resistivity (buried)" unit="K·m/W" value={st.soil} step={0.1}
+          onChange={(v) => set({ ...st, soil: v })} />
+      </Ask>
+      <Ask hint={<><b>Surface to the centre of the cable or duct.</b> The ratings assume 0.8 m; deeper
+        costs a little capacity.</>}>
+        <Num width="100%" label="Burial depth (buried)" unit="m" value={st.depth} step={0.05}
+          onChange={(v) => set({ ...st, depth: v })} />
+      </Ask>
+      <details style={{ width: "100%", padding: "9px 11px", borderRadius: 6,
         background: C.panel2, border: `1px solid ${C.line}` }}>
-        <div style={{ font: "600 11px system-ui", color: C.text, marginBottom: 2 }}>
-          Measure the grouping off a drawing
-        </div>
-        <div style={{ font: "10.5px/1.6 system-ui", color: C.muted, marginBottom: 8 }}>
-          How many circuits share a trench is the factor that costs the most capacity, and it is
-          usually typed from memory. A DXF of the cable routes answers it: every run is counted
-          onto the stretches it uses and the busiest stretch is what the factor must be looked up
-          on. PVhub&#39;s own layout export works, and so does anything that draws its routes as
-          polylines on a named layer.
+        <summary style={{ font: "600 11px system-ui", color: C.text, cursor: "pointer" }}>
+          Optional: measure the grouping off a drawing of the cable routes
+        </summary>
+        <div style={{ font: "10.5px/1.6 system-ui", color: C.muted, margin: "6px 0 8px" }}>
+          A DXF of the routes counts how many circuits share the busiest stretch of trench, which is
+          the number grouping should use. PVhub&#39;s layout export works, as does any drawing with the
+          routes as polylines on their own layer.
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <label className="btn" style={{ cursor: "pointer" }}>
@@ -767,13 +821,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             </span>
           </div>
         )}
-      </div>
-
-      <div className="readout" style={{ font: "10.5px/1.6 system-ui" }}>
-        Four numbers set every buried rating below. Air temperature drives the tray case only;
-        the other three drive both buried cases. Everything else is per method and sits on its
-        own card.
-      </div>
+      </details>
 
       {/* Trenching is off until asked for. Most runs are one trench, and
           a tool that opens with trench-width arithmetic on screen is
@@ -841,7 +889,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
       <Sel label="Show the lookups for" value={refMethod}
         onChange={setRefMethod} options={METHODS} />
       <div style={{ width: "100%" }}>
-        <HighlightKey />
+        <HighlightKey clickable />
 
         <RefCard
           title="Base current-carrying capacity"
@@ -853,7 +901,8 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             extrapolated={chain.extrapolated ? chain.base : null}
             manual={chain.baseManual} manualValue={chain.base} autoValue={chain.baseAuto}
             alsoPicks={METHODS.filter((m) => m.value !== focus).map((m) => ({
-              install: m.value, size: st.rows[m.value].size }))} />
+              install: m.value, size: st.rows[m.value].size }))}
+            onPick={(sz, mv) => pick.base(sz, mv)} />
           {pageOf("base")}
         </RefCard>
 
@@ -863,7 +912,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
             ? "IEC 60364-5-52 Table B.52.14, XLPE, 30 °C base"
             : "IEC 60364-5-52 Table B.52.15, XLPE, 20 °C base"}>
           <Table1D table={chain.tempTable} xLabel="°C" yLabel="factor" bracket={chain.fTemp}
-            fmtX={(v) => `${v}`} />
+            fmtX={(v) => `${v}`} onPick={pick.temp} pickTitle={(x) => `Use ${x} °C`} />
           {pageOf("temp")}
         </RefCard>
 
@@ -876,7 +925,8 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
               + `${plan.trenches > 1 ? ` per trench, from ${plan.total} split across ${plan.trenches}` : ""}.`}>
             <TableGroup rows={chain.groupRows}
               cols={focus === "air" ? [{ value: "f", label: "factor" }] : spacingOpts}
-              activeCol={chain.groupCol} circuits={plan.perTrench} bracket={chain.fGroup} />
+              activeCol={chain.groupCol} circuits={plan.perTrench} bracket={chain.fGroup}
+              onPick={pick.group} />
             {pageOf("group")}
           </RefCard>
         )}
@@ -885,12 +935,14 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
           <RefCard emphasis={!chain.fSoil.exact || chain.fSoil.manual}
             title="Soil thermal resistivity"
             source="IEC 60364-5-52 Table B.52.16, 2.5 K·m/W base">
-            <Table1D table={chain.soilTable} xLabel="K·m/W" yLabel="factor" bracket={chain.fSoil} />
+            <Table1D table={chain.soilTable} xLabel="K·m/W" yLabel="factor" bracket={chain.fSoil}
+              onPick={pick.soil} pickTitle={(x) => `Use ${x} K·m/W`} />
             {pageOf("soil")}
           </RefCard>
           <RefCard emphasis={!chain.fDepth.exact || chain.fDepth.manual} title="Burial depth"
             source={`IEC 60287 derived, 0.8 m base, ${row.size <= 185 ? "≤185" : ">185"} mm² column`}>
-            <Table1D table={chain.depthTable} xLabel="m" yLabel="factor" bracket={chain.fDepth} />
+            <Table1D table={chain.depthTable} xLabel="m" yLabel="factor" bracket={chain.fDepth}
+              onPick={pick.depth} pickTitle={(x) => `Use ${x} m`} />
             {pageOf("depth")}
           </RefCard>
         </>)}
@@ -1014,15 +1066,12 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
       )}
 
       <Section code="C2" title="Design current">
-        <Num label="Safety factor" value={st.sf} step={0.05} min={1}
-          onChange={(v) => set({ ...st, sf: v })} />
-        <div className="readout">
-          IEC 62548 sizes PV array cable on <b>{fmt(st.sf, 2)} × Isc</b>, not on Imp. The factor
-          covers irradiance above 1000 W/m² — edge-of-cloud enhancement routinely puts 1.2 suns
-          on an array for a few minutes — and the fact that a short circuit in a PV array is
-          barely larger than normal operating current, so the cable itself has to be the
-          limiting element rather than a fuse.
-        </div>
+        <Ask hint={<><b>The multiplier on Isc that gives the design current.</b> IEC 62548 uses 1.25
+          for string cable: sunlight above 1000 W/m² at a cloud edge pushes Isc past its datasheet
+          value. Leave it unless a client specification says otherwise.</>}>
+          <Num width="100%" label="Safety factor on Isc" value={st.sf} step={0.05} min={1}
+            onChange={(v) => set({ ...st, sf: v })} />
+        </Ask>
         <Working n="C2" title="DC design current"
           formula="I_design = Isc × SF"
           sub={`${fmt(isc, 2)} A × ${fmt(st.sf, 2)}`}
@@ -1046,26 +1095,43 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
       <LvSizing kind="dc" table={DC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={3} />
 
       <Section code="C6" title="Voltage drop and power loss">
-        <Sel label="Resistance source" value={st.rMode}
-          onChange={(v) => set({ ...st, rMode: v })}
-          options={[
-            { value: "table", label: "IEC 60228 class 5 table" },
-            { value: "manual", label: "Enter R directly" },
-          ]} />
-        <Sel label="Cable size for volt drop" value={String(st.vdSize)}
-          onChange={(v) => set({ ...st, vdSize: Number(v) })}
-          options={DC_R20.map((x) => ({ value: String(x.size), label: `${x.size} mm²` }))} />
+        <Ask hint="The IEC 60228 table, unless you have the cable maker's figure.">
+          <Sel width="100%" label="Resistance source" value={st.rMode}
+            onChange={(v) => set({ ...st, rMode: v })}
+            options={[
+              { value: "table", label: "IEC 60228 class 5 table" },
+              { value: "manual", label: "Enter R directly" },
+            ]} />
+        </Ask>
+        <Ask hint="Normally the size the installation methods above settled on. A larger size cuts the drop.">
+          <Sel width="100%" label="Cable size for volt drop" value={String(st.vdSize)}
+            onChange={(v) => set({ ...st, vdSize: Number(v) })}
+            options={DC_R20.map((x) => ({ value: String(x.size), label: `${x.size} mm²` }))} />
+        </Ask>
         {st.rMode === "manual"
-          ? <Num label="R in use" unit="Ω/m" value={st.rManual} step={0.0001}
-              onChange={(v) => set({ ...st, rManual: v })} />
-          : <Num label="Conductor temperature" unit="°C" value={st.tCond} step={5}
-              onChange={(v) => set({ ...st, tCond: v })} />}
-        <Num label="Route length, one way" unit="m" value={st.length} step={5}
-          onChange={(v) => set({ ...st, length: v })} />
-        <Num label="Loop factor" value={st.loop} step={1} min={1}
-          onChange={(v) => set({ ...st, loop: v })} />
-        <Num label="Voltage drop limit" unit="%" value={st.vdLimit} step={0.1}
-          onChange={(v) => set({ ...st, vdLimit: v })} />
+          ? <Ask hint="Ohms per metre of one conductor, from the maker's datasheet.">
+              <Num width="100%" label="R in use" unit="Ω/m" value={st.rManual} step={0.0001}
+                onChange={(v) => set({ ...st, rManual: v })} />
+            </Ask>
+          : <Ask hint={<><b>The conductor&#39;s running temperature, not the air.</b> Used only to correct
+              the resistance. 90 °C, the rated maximum, is the cautious choice; a lightly loaded cable
+              runs cooler.</>}>
+              <Num width="100%" label="Conductor temperature" unit="°C" value={st.tCond} step={5}
+                onChange={(v) => set({ ...st, tCond: v })} />
+            </Ask>}
+        <Ask hint="Along the route from the string to the combiner or inverter, one way.">
+          <Num width="100%" label="Route length, one way" unit="m" value={st.length} step={5}
+            onChange={(v) => set({ ...st, length: v })} />
+        </Ask>
+        <Ask hint={<><b>2 for DC:</b> the current goes out on + and back on −. Use 1 only if the
+          resistance you entered already covers both.</>}>
+          <Num width="100%" label="Loop factor" value={st.loop} step={1} min={1}
+            onChange={(v) => set({ ...st, loop: v })} />
+        </Ask>
+        <Ask hint="Your design target; often 1 to 1.5 % for DC strings. It is a yield choice, not a regulation.">
+          <Num width="100%" label="Voltage drop limit" unit="%" value={st.vdLimit} step={0.1}
+            onChange={(v) => set({ ...st, vdLimit: v })} />
+        </Ask>
 
         {st.rMode === "table" && (
           <Working n="C6a" title="Conductor resistance at operating temperature"
@@ -1076,8 +1142,9 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
         )}
         {st.rMode === "table" && r20 != null && (() => {
           const rr = rRef("dc"), v = Number((r20 * 1000).toPrecision(4));
-          return <StandardPage key={`r20-${st.vdSize}`} lookup={{ id: "r20", label: "Conductor resistance at 20 °C", ref: rr, unit: "Ω/km", used: v,
-            status: "exact", how: `the ${st.vdSize} mm² row`, want: [{ key: st.vdSize, value: v }], colHint: rr.colHint }} />;
+          return <StandardPage key="r20" lookup={{ id: "r20", label: "Conductor resistance at 20 °C", ref: rr, unit: "Ω/km", used: v,
+            status: "exact", how: `the ${st.vdSize} mm² row`, want: [{ key: st.vdSize, value: v }], colHint: rr.colHint, keys: DC_R20.map((x) => x.size) }}
+            onPick={(k) => { set({ ...st, vdSize: k }); return `Volt drop now worked on ${k} mm².`; }} />;
         })()}
         <Working n="C6b" title="Total conductor length"
           formula="L_total = L_route × loop factor"

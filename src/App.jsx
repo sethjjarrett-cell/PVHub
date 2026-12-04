@@ -3520,6 +3520,8 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
     .fld-box select { appearance:none; -webkit-appearance:none; cursor:pointer; padding-right:16px; }
     .fld-box option { background:${C.panel2}; }
     .fld-u { font: 10.5px var(--mono); color:${C.muted}; padding:0 8px 0 2px; }
+    .pv-pick { cursor:pointer; }
+    .pv-pick:hover { outline:1.5px dashed ${C.accent}; outline-offset:-2px; }
     .readout { width:100%; background:${C.panel2}; border:1px dashed ${C.line}; border-radius:4px;
       padding:7px 10px; font: 11.5px var(--mono); color:${C.text}; line-height:1.55; }
     .readout b { color:${C.accent}; font-weight:600; }

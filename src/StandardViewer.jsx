@@ -26,7 +26,7 @@ import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { ensurePdfWorker } from "./pdfText.js";
 import { C } from "./ui.jsx";
 import { getStandard, putStandard, deleteStandard } from "./standardStore.js";
-import { findTablePage, locateCells } from "./standardFind.js";
+import { findTablePage, locateCells, lines } from "./standardFind.js";
 
 /* ---- the shared store: std id -> { name, doc, pages, pagesP } -------- */
 const docs = new Map();
@@ -148,9 +148,26 @@ export function StandardBar({ stds, what = "every table below" }) {
 
 /* The page, drawn, with the marks over it. In "row" view the box shows a window of the page
  * scrolled to the marked rows; "page" shows it whole. */
-function PageCanvas({ d, pageIndex, boxes, status, zoom, view }) {
+/* The table rows on a page that can be picked: a line whose first number is one of the keys
+ * PVhub's own table holds. Anything else on the page (a footnote, a page number) is not a row. */
+function pickableRows(items, keys) {
+  if (!items || !keys?.length) return [];
+  const want = new Set(keys.map(Number));
+  return lines(items).flatMap((l) => {
+    const first = l.items.find((i) => /^[0-9]+([.,][0-9]+)?$/.test(i.str.trim()));
+    if (!first) return [];
+    const k = Number(first.str.trim().replace(",", "."));
+    if (!want.has(k)) return [];
+    const right = Math.max(...l.items.map((i) => i.x + (i.w || 0)));
+    return [{ key: k, box: { x: first.x - 2, y: l.y, w: right - first.x + 4, h: Math.max(...l.items.map((i) => i.h || 6)) } }];
+  });
+}
+
+function PageCanvas({ d, pageIndex, boxes, status, zoom, view, items, keys, onPickKey }) {
   const ref = useRef(null);
   const [vp, setVp] = useState(null);
+  const [hover, setHover] = useState(null);
+  const rowsHere = onPickKey ? pickableRows(items, keys) : [];
   useEffect(() => {
     let cancelled = false, task = null;
     (async () => {
@@ -190,11 +207,27 @@ function PageCanvas({ d, pageIndex, boxes, status, zoom, view }) {
     if (vals.length && vp.width > host.clientWidth) host.scrollLeft = Math.max(0, vals[0].x + vals[0].w / 2 - host.clientWidth / 2);
   }, [vp, view, boxes]);
   const st = STATUS[status] || STATUS.exact;
+  const rowAt = (e) => {
+    if (!vp || !rowsHere.length) return null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const y = e.clientY - r.top;
+    let best = null;
+    for (const row of rowsHere) {
+      const q = rect(row.box, 1);
+      const dist = y < q.y ? q.y - y : y > q.y + q.h ? y - q.y - q.h : 0;
+      if (dist < 4 && (!best || dist < best.dist)) best = { ...row, dist };
+    }
+    return best;
+  };
   return (
-    <div style={{ position: "relative", display: "inline-block" }}>
+    <div style={{ position: "relative", display: "inline-block", cursor: hover ? "pointer" : "default" }}
+      onMouseMove={(e) => { const h = rowAt(e); if ((h?.key ?? null) !== (hover?.key ?? null)) setHover(h); }}
+      onMouseLeave={() => setHover(null)}
+      onClick={(e) => { const h = rowAt(e); if (h) onPickKey(h.key); }}>
       <canvas ref={ref} style={{ display: "block", background: "#fff" }} />
       {vp && (
         <svg width={vp.width} height={vp.height} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+          {hover && (() => { const q = rect(hover.box, 2); return <rect x={q.x} y={q.y} width={q.w} height={q.h} fill="rgba(232,130,12,0.10)" stroke="#e8820c" strokeWidth={1.5} strokeDasharray="5 3" rx={2} />; })()}
           {boxes.map((r, i) => (
             <g key={i}>
               {r.rowBox && (() => { const q = rect(r.rowBox, 1); return <rect x={q.x} y={q.y} width={q.w} height={q.h} fill={st.fill} opacity={0.6} />; })()}
@@ -213,7 +246,7 @@ function PageCanvas({ d, pageIndex, boxes, status, zoom, view }) {
  * lookup: { id, label, ref, want: [{key, value}], colHint, status: exact|interp|manual|extrap,
  *           used, unit, how }
  */
-export function StandardPage({ lookup: L }) {
+export function StandardPage({ lookup: L, onPick }) {
   const std = L?.ref?.std || null;
   const { docs: have } = useStandards(std ? [std.id] : []);
   const d = std ? have[std.id] : null;
@@ -223,10 +256,11 @@ export function StandardPage({ lookup: L }) {
   const [view, setView] = useState("row");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [said, setSaid] = useState(null);
   const sig = L ? JSON.stringify([L.ref.table, L.want, L.colHint, L.status]) : "";
   useEffect(() => {
-    setFound(null); setErr(null);
-    if (!L || !d || !std || !L.want.length) return;
+    setErr(null);
+    if (!L || !d || !std || !L.want.length) { setFound(null); return; }
     let gone = false;
     (async () => {
       try {
@@ -288,8 +322,14 @@ export function StandardPage({ lookup: L }) {
             <button className="btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setZoom(Math.min(3, +(zoom + 0.25).toFixed(2)))}>+</button>
             <button className="btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setView(view === "row" ? "page" : "row")}>{view === "row" ? "Whole page" : "Back to the row"}</button>
           </div>
+          {onPick && L.keys?.length > 0 && (
+            <div style={{ padding: "0 10px 6px", font: "600 11px system-ui", color: said ? "#3fb457" : C.accent }}>
+              {said || "Click a row of the table on this page to use it."}
+            </div>
+          )}
           <div data-std-scroll="1" style={{ overflow: "auto", maxHeight: view === "row" ? 340 : 1100, width: "100%", background: "#fff", WebkitOverflowScrolling: "touch" }}>
-            <PageCanvas d={d} pageIndex={pageIx} boxes={pageIx === found.page ? found.boxes : []} status={L.status} zoom={zoom} view={view} />
+            <PageCanvas d={d} pageIndex={pageIx} boxes={pageIx === found.page ? found.boxes : []} status={L.status} zoom={zoom} view={view}
+              items={d.pages?.[pageIx]} keys={L.keys} onPickKey={onPick ? (k) => setSaid(onPick(k) || null) : null} />
           </div>
         </>)}
       </>)}

@@ -442,6 +442,12 @@ Deliberate engineering decisions, each stated in the UI's own text:
   everywhere it appears. A value entered by hand is blue, and the table row it
   replaced is still shown, struck through, rather than hidden. Do not collapse the
   four states into one.
+- **A table row is also a control.** Clicking a row of a reference table in the LV cable
+  sizing, or a row of the standard's own page in the viewer, sets the input it is looked up on
+  (temperature, soil, depth, circuits, size), so the reader can pick straight off the table.
+  Grouping works back from circuits per group to circuits routed together and says when the
+  parallel count makes the exact figure unreachable. Each input there is asked as a question
+  (`Ask`) with one line on how to choose it: keep those lines short, they are for quick use.
 - **All three installation methods render at once, and trenching is opt-in.** `LvSizing`
   draws a `MethodCard` per method rather than one focused method with a comparison strip.
   `st.multiTrench` gates every trench control and forces `trenches: 1` in `evaluateRow`

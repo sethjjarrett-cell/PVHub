@@ -103,7 +103,8 @@ export function OverrideNote({ bracket, dp = 3, unit = "" }) {
 }
 
 /** Two-column tables: temperature, soil resistivity, burial depth. */
-export function Table1D({ table, xLabel, yLabel, bracket, fmtX = (v) => v, dp = 2 }) {
+export function Table1D({ table, xLabel, yLabel, bracket, fmtX = (v) => v, dp = 2, onPick, pickTitle }) {
+  const pk = (x) => (onPick ? { className: "pv-pick", onClick: () => onPick(x), title: pickTitle ? pickTitle(x) : `Use ${x}` } : {});
   const loX = bracket?.lo?.[0], hiX = bracket?.hi?.[0];
   const exact = bracket?.exact;
   const manual = !!bracket?.manual;
@@ -120,11 +121,11 @@ export function Table1D({ table, xLabel, yLabel, bracket, fmtX = (v) => v, dp = 
       <table style={{ borderCollapse: "collapse" }}>
         <thead><tr>
           <th style={{ ...headStyle, textAlign: "left" }}>{xLabel}</th>
-          {table.map(([x]) => <th key={x} style={headStyle}>{fmtX(x)}</th>)}
+          {table.map(([x]) => <th key={x} style={headStyle} {...pk(x)}>{fmtX(x)}</th>)}
         </tr></thead>
         <tbody><tr>
           <td style={{ padding: "4px 9px", font: "12px var(--mono)", color: C.muted, whiteSpace: "nowrap" }}>{yLabel}</td>
-          {table.map(([x, y]) => <td key={x} style={cellStyle(stateFor(x))}>{fmt(y, dp)}</td>)}
+          {table.map(([x, y]) => <td key={x} style={cellStyle(stateFor(x))} {...pk(x)}>{fmt(y, dp)}</td>)}
         </tr></tbody>
       </table>
       {bracket && !exact && bracket.lo && !manual && (
@@ -141,7 +142,8 @@ export function Table1D({ table, xLabel, yLabel, bracket, fmtX = (v) => v, dp = 
 }
 
 /** Grouping tables: rows of circuit counts, columns of spacing. */
-export function TableGroup({ rows, cols, activeCol, circuits, bracket }) {
+export function TableGroup({ rows, cols, activeCol, circuits, bracket, onPick }) {
+  const pk = (n, col) => (onPick ? { className: "pv-pick", onClick: () => onPick(n, col), title: `Use ${n} circuit${n === 1 ? "" : "s"}` } : {});
   const loC = bracket?.lo?.[0], hiC = bracket?.hi?.[0];
   const exact = bracket?.exact;
   const manual = !!bracket?.manual;
@@ -169,9 +171,9 @@ export function TableGroup({ rows, cols, activeCol, circuits, bracket }) {
           {rows.map((r) => (
             <tr key={r.circuits}>
               <td style={{ padding: "4px 9px", font: "12px var(--mono)",
-                color: r.circuits === loC || r.circuits === hiC ? C.text : C.muted }}>{r.circuits}</td>
+                color: r.circuits === loC || r.circuits === hiC ? C.text : C.muted }} {...pk(r.circuits, null)}>{r.circuits}</td>
               {cols.map((c) => (
-                <td key={c.value} style={cellStyle(stateFor(r, c.value))}>
+                <td key={c.value} style={cellStyle(stateFor(r, c.value))} {...pk(r.circuits, c.value)}>
                   {r[c.value] === null || r[c.value] === undefined ? "—" : fmt(r[c.value], 2)}
                 </td>
               ))}
@@ -195,7 +197,8 @@ export function TableGroup({ rows, cols, activeCol, circuits, bracket }) {
 
 /** Base current-carrying capacity, with the chosen size and method picked out. */
 export function TableCCC({ table, size, install, methods, extrapolated, manual = false,
-  manualValue = null, autoValue = null, alsoPicks = [] }) {
+  manualValue = null, autoValue = null, alsoPicks = [], onPick }) {
+  const pk = (sz, mv) => (onPick ? { className: "pv-pick", onClick: () => onPick(sz, mv), title: `Use ${sz} mm² for ${methods.find((m) => m.value === mv)?.label ?? mv}` } : {});
   /* The other two methods' choices are outlined rather than filled, so
      all three are visible at once without three things competing to be
      read as "the answer". */
@@ -228,7 +231,7 @@ export function TableCCC({ table, size, install, methods, extrapolated, manual =
           <tr key={r.size}>
             <td style={{ padding: "4px 9px", font: "12px var(--mono)",
               color: r.size === size || alsoPicks.some((a) => a.size === r.size) ? C.text : C.muted,
-              fontWeight: r.size === size ? 700 : 400 }}>
+              fontWeight: r.size === size ? 700 : 400 }} {...pk(r.size, install)}>
               {r.size}
             </td>
             {methods.map((m) => {
@@ -237,7 +240,7 @@ export function TableCCC({ table, size, install, methods, extrapolated, manual =
               const also = !isPick && isAlso(r.size, m.value);
               const missing = v === null || v === undefined;
               return (
-                <td key={m.value} style={{
+                <td key={m.value} {...pk(r.size, m.value)} style={{
                   ...cellStyle(isPick ? (manual ? "bypassed" : missing ? "extrap" : "used") : null),
                   ...(also ? { boxShadow: `inset 0 0 0 1.5px ${HL.used.line}`,
                     color: HL.used.text, fontWeight: 600 } : {}),
@@ -327,8 +330,13 @@ export function FactorChain({ chain, perCable }) {
 }
 
 /** Green when the value came straight off a row, amber when interpolated. */
-export function HighlightKey() {
-  return (
+export function HighlightKey({ clickable = false }) {
+  return (<>
+    {clickable && (
+      <div style={{ font: "600 11px system-ui", color: C.accent, marginBottom: 6 }}>
+        Click a row, in these tables or on the standard&#39;s page, to use it.
+      </div>
+    )}
     <div style={{ display: "flex", gap: 14, flexWrap: "wrap", font: "10.5px system-ui",
       color: C.muted, marginBottom: 8 }}>
       {[["used", "read from the table"], ["bracket", "interpolated between these rows"],
@@ -341,5 +349,5 @@ export function HighlightKey() {
         </span>
       ))}
     </div>
-  );
+  </>);
 }
