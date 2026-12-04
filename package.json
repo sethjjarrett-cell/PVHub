@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview",
-    "gen:pdf-worker": "node scripts/genPdfWorker.mjs"
+    "gen:pdf-worker": "node scripts/genPdfWorker.mjs",
+    "build:core": "vite build",
+    "dev:beta": "vite --mode beta"
   },
   "dependencies": {
     "d3-geo": "^3.1.2",

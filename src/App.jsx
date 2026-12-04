@@ -26,6 +26,7 @@ import { defaultNetwork } from "./faultNetwork.js";
 import { BessTab } from "./BessTool.jsx";
 import { RoofDesignerTab, ROOF_PLANE_DEFAULT } from "./RoofDesigner.jsx";
 import { RooftopCadTab, ROOFTOP_DEFAULT } from "./RooftopCad.jsx";
+import { IS_BETA, EDITION_NAME, OTHER_EDITION } from "./edition.js";
 import { CostingTab, COSTING_DEFAULT } from "./CostingTool.jsx";
 import { analyseTrenches, layoutToDxf } from "./layoutDxf.js";
 import { parseDxf as readDxf, pickOutline, routeLengths } from "./dxfRead.js";
@@ -7757,8 +7758,8 @@ export default function App() {
         if (d.frame) setFrame(d.frame);
         if (d.ilrCap) setIlrCap(d.ilrCap);
         if (d.uiMode) setUiMode(d.uiMode);
-        if (d.mount) setMount(d.mount);
-        if (d.workspace) setWorkspace(d.workspace);
+        if (d.mount) setMount(IS_BETA ? d.mount : "ground");
+        if (d.workspace) setWorkspace(WORKSPACES.some((w) => w.id === d.workspace) ? d.workspace : "prelim");
         if (d.bess) setBess({ ...(d.mount === "roof" ? BESS_ROOF : BESS_GROUND), ...d.bess });
         if (d.roof) setRoof(d.roof);
         if (d.rdesign) setRdesign(d.rdesign);
@@ -7800,12 +7801,21 @@ export default function App() {
      the honest move: the layout generator tiles open ground with trackers
      and roads and does not understand a roof plane, an obstruction or a
      setback, and pretending otherwise would be worse than not offering it. */
-  const GROUPS_GROUND = [
+  /* PVhub (core) carries the ground-mount preliminary tool and nothing still being proved:
+     no battery, costing, tracker or batch analyser, and only the DC, AC and MV cable tabs.
+     PVhub Beta carries everything. See src/edition.js. */
+  const GROUPS_GROUND = IS_BETA ? [
     ["Technologies", ["module", "inverter", "frame"]],
     ["Calculations", ["string", "clip"]],
     ["Layout", ["layout"]],
     ["Cables", ["cdc", "cac", "cmv", "csc", "cnet"]],
     ["Yield & Summary", ["shade", "report", "batch", "bess", "cost", "track", "summary"]],
+  ] : [
+    ["Technologies", ["module", "inverter", "frame"]],
+    ["Calculations", ["string", "clip"]],
+    ["Layout", ["layout"]],
+    ["Cables", ["cdc", "cac", "cmv"]],
+    ["Yield & Summary", ["shade", "report", "summary"]],
   ];
   const GROUPS_ROOF = [
     ["Technologies", ["module", "inverter", "frame"]],
@@ -7817,7 +7827,7 @@ export default function App() {
   /* The workspaces. Each is the same engines with a different amount of
      the application on screen — not a separate app, because duplicating
      the inputs would guarantee the two drifted apart. */
-  const WORKSPACES = [
+  const WORKSPACES_ALL = [
     { id: "guided", name: "Guided flow", short: "Guided",
       blurb: "Seven steps from a map pin to a quotable number: coordinates in, temperature "
         + "extremes pulled, a string length, the PVsyst sweep to hand off, the capacity that "
@@ -7882,6 +7892,21 @@ export default function App() {
       note: "One tab. Weather comes from the preliminary tool if you want a real year.",
       groups: [["Battery", ["bess"]]] },
   ];
+  /* PVhub (core) offers three of them, and its cable workspace only the DC, AC and MV tabs. */
+  const WORKSPACES = IS_BETA ? WORKSPACES_ALL : WORKSPACES_ALL
+    .filter((w) => ["prelim", "string", "cable"].includes(w.id))
+    .map((w) => (w.id === "cable" ? { ...w,
+      blurb: "DC, AC and MV cable against IEC 60364-5-52 and 60502-2. Every derating factor shown "
+        + "with the table row it came from, volt drop and power loss, and the whole calculation "
+        + "downloadable as an Excel workbook to check by hand.",
+      note: "Three tabs. No module, inverter or layout required.",
+      groups: [["Cables", ["cdc", "cac", "cmv"]]] }
+      : w.id === "prelim" ? { ...w,
+        blurb: "The whole ground-mount workflow, linked end to end: module and inverter in, string "
+          + "sizing, a generated layout, DC, AC and MV cables, pitch and yield, and a summary. "
+          + "Everything feeds everything else.",
+        note: "Asks for the detail level next." }
+        : w));
   /* Listed on the landing so the direction is visible, but not
      selectable, because a menu entry that opens an empty tab is worse
      than no menu entry. */
@@ -7900,7 +7925,14 @@ export default function App() {
      what it yields and costs. Each card names its tools when closed,
      so nothing is hidden behind the hover; the hover only adds the
      description. */
-  const LANDING_GROUPS = [
+  const LANDING_GROUPS = !IS_BETA ? [
+    { id: "prelim", name: "Preliminary design",
+      blurb: "A ground-mount plant from module to yield, every step linked.", tools: ["prelim"] },
+    { id: "string", name: "String sizing",
+      blurb: "Modules per string and strings per input, with the workbook to check it.", tools: ["string"] },
+    { id: "cable", name: "Cable sizing",
+      blurb: "DC, AC and MV cable derated, volt drop and loss, with the workbook to check it.", tools: ["cable"] },
+  ] : [
     { id: "design", name: "Plant design",
       blurb: "Lay the site out, and find out what it generates.",
       tools: ["guided", "prelim", "layout", "rooftop", "yield"] },
@@ -7962,6 +7994,8 @@ export default function App() {
         <span style={{ font: "800 34px system-ui", color: "#fff", letterSpacing: "-1px" }}>PV</span>
         <span style={{ font: "800 34px system-ui", color: "#000", background: "#f90",
           borderRadius: 8, padding: "0 10px", marginLeft: 3 }}>hub</span>
+        {IS_BETA && <span style={{ font: "700 13px system-ui", color: "#e8820c", border: "1px solid #e8820c",
+          borderRadius: 5, padding: "1px 7px", marginLeft: 10, letterSpacing: "0.08em", alignSelf: "center" }}>BETA</span>}
       </div>
       {/* Step one is which tool you came for, because that decides how
           much of the application is even relevant. Only the preliminary
@@ -8094,7 +8128,12 @@ export default function App() {
           engines with only their own inputs on screen, so you do not have to walk all of it to size
           one cable.
         </div>
+        <a href={OTHER_EDITION.href} style={{ font: "11.5px system-ui", color: "#e8820c", textDecoration: "none" }}>
+          {IS_BETA ? `← back to ${OTHER_EDITION.name}, ${OTHER_EDITION.blurb}`
+            : `${OTHER_EDITION.name}: ${OTHER_EDITION.blurb} →`}
+        </a>
       </>) : (<>
+        {IS_BETA && <>
         <div style={{ font: "13px system-ui", color: "#8b95a3" }}>What are you designing?</div>
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", maxWidth: 740 }}>
           {[["ground", "Ground mount", "An open site: trackers or fixed tilt, row pitch and backtracking, a boundary to tile, an MV collector ring. Utility and large commercial."],
@@ -8110,6 +8149,7 @@ export default function App() {
             </button>
           ))}
         </div>
+        </>}
         <div style={{ font: "13px system-ui", color: "#8b95a3", marginTop: 4 }}>How much detail do you want to work at?</div>
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", maxWidth: 860 }}>
           {MODES.map(([id, name, blurb]) => (
@@ -8309,6 +8349,9 @@ export default function App() {
           <span style={{ font: "800 23px system-ui", color: "#fff", letterSpacing: "-0.5px" }}>PV</span>
           <span style={{ font: "800 23px system-ui", color: "#000", background: "#f90",
             borderRadius: 6, padding: "0 7px", marginLeft: 2 }}>hub</span>
+          {IS_BETA && <span title="PVhub Beta: every tool, including the ones still being proved"
+            style={{ font: "700 10.5px system-ui", color: "#e8820c", border: "1px solid #e8820c",
+            borderRadius: 4, padding: "0 5px", marginLeft: 7, letterSpacing: "0.08em", alignSelf: "center" }}>BETA</span>}
         </div>
         <div className="pvhub-tabs" style={{ display: "flex", height: "100%", alignItems: "stretch", overflowX: "auto", marginLeft: 6 }}>
           {visGroups.map(([g, ids]) => (
@@ -8325,6 +8368,9 @@ export default function App() {
             onClick={() => setMenuOpen((o) => !o)}>{menuOpen ? "✕" : "⋯"}</button>
         ) : (
           <>
+            <a href={OTHER_EDITION.href} title={`${OTHER_EDITION.name}: ${OTHER_EDITION.blurb}`}
+              style={{ font: "600 11.5px system-ui", color: "#8b95a3", textDecoration: "none", marginRight: 10, flexShrink: 0 }}>
+              {OTHER_EDITION.name}</a>
             <div style={{ display: "flex", gap: 4, flexShrink: 0, marginRight: 8 }}>
               <button className="btn" onClick={saveProject}>Save project</button>
               <label className="btn" style={{ cursor: "pointer" }}>Open
@@ -8340,13 +8386,13 @@ export default function App() {
               {WORKSPACES.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
             {isPrelim && (<>
-              <div style={{ display: "flex", gap: 4, flexShrink: 0, marginRight: 8 }}>
+              {IS_BETA && <div style={{ display: "flex", gap: 4, flexShrink: 0, marginRight: 8 }}>
                 {[["ground", "Ground"], ["roof", "Roof"]].map(([m, label]) => (
                   <button key={m} className="btn" title={`${label} mount`} style={mount === m
                     ? { background: "#3a96e0", borderColor: "#3a96e0", color: "#06121c", fontWeight: 600 } : {}}
                     onClick={() => switchMount(m)}>{label}</button>
                 ))}
-              </div>
+              </div>}
               <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                 {["stupid", "simple", "engineer"].map((m) => (
                   <button key={m} className="btn" style={uiMode === m
@@ -8370,7 +8416,7 @@ export default function App() {
               flexBasis: "100%" }}>
             {WORKSPACES.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
-          {isPrelim && [["ground", "Ground mount"], ["roof", "Roof mount"]].map(([m, label]) => (
+          {isPrelim && IS_BETA && [["ground", "Ground mount"], ["roof", "Roof mount"]].map(([m, label]) => (
             <button key={m} className="btn" style={mount === m
               ? { background: "#3a96e0", borderColor: "#3a96e0", color: "#06121c", fontWeight: 600 } : {}}
               onClick={() => { switchMount(m); setMenuOpen(false); }}>{label}</button>
@@ -8385,6 +8431,7 @@ export default function App() {
           ))}
           <div style={{ flexBasis: "100%" }} />
           <button className="btn" onClick={() => { saveProject(); setMenuOpen(false); }}>Save project</button>
+          <a className="btn" href={OTHER_EDITION.href} style={{ textDecoration: "none" }}>{OTHER_EDITION.name}</a>
           <label className="btn" style={{ cursor: "pointer" }}>Open project
             <input type="file" accept=".json" style={{ display: "none" }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) loadProject(f); e.target.value = ""; setMenuOpen(false); }} />
@@ -8441,46 +8488,46 @@ export default function App() {
       <div style={{ flex: 1, minHeight: 0, display: tool === "cmv" ? "flex" : "none" }}>
         <CableMvTab st={cables.mv} set={setCable("mv")} layout={summary} />
       </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "csc" ? "flex" : "none" }}>
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "csc" ? "flex" : "none" }}>
         <ShortCircuitTab mod={pvMod} inv={pvInv} elec={elec} st={cables.sc} set={setCable("sc")} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "cnet" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "cnet" ? "flex" : "none" }}>
         <FaultStudyTab st={cables.net} set={setCable("net")} layout={summary} ac={cables.ac} />
-      </div>
+      </div>}
       <div style={{ flex: 1, minHeight: 0, display: tool === "report" ? "flex" : "none" }}>
         <YieldReportTab loc={siteLoc} setLoc={setSiteLoc} mod={pvMod} inv={pvInv} elec={elec}
           frame={frame} summary={summary} rates={rates} st={report} set={setReport}
           weather={weather} onWeather={setWeather} onYield={setYieldInfo} />
       </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "batch" ? "flex" : "none" }}>
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "batch" ? "flex" : "none" }}>
         <BatchAnalyserTab st={batch} set={setBatch} layout={summary} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "guided" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "guided" ? "flex" : "none" }}>
         <BdFlowTab st={guided} set={setGuided} layout={summary} loc={siteLoc} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "track" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "track" ? "flex" : "none" }}>
         <ProjectTrackerTab />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "cost" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "cost" ? "flex" : "none" }}>
         <CostingTab st={costing} set={setCosting}
           kWpHint={summary?.dcMWp ? summary.dcMWp * 1000 : 0}
           yieldHint={report?.specificYield || 0} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "bess" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "bess" ? "flex" : "none" }}>
         <BessTab st={bess} set={setBess} scale={mount === "roof" ? "small" : "large"}
           tmy={weather ? weather.rows.map((r) => r.ghi) : null}
           kWpHint={summary?.dcMWp ? summary.dcMWp * 1000 : 0} lat={siteLoc.lat} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "rdesign" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "rdesign" ? "flex" : "none" }}>
         <RoofDesignerTab mod={pvMod} inv={pvInv} elec={elec} st={rdesign} set={setRdesign} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "rtop" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "rtop" ? "flex" : "none" }}>
         <RooftopCadTab st={rtop} set={setRtop} mod={pvMod} />
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: tool === "roof" ? "flex" : "none" }}>
+      </div>}
+      {IS_BETA && <div style={{ flex: 1, minHeight: 0, display: tool === "roof" ? "flex" : "none" }}>
         <RoofAreaTab mod={pvMod} inv={pvInv} elec={elec} st={roof} set={setRoof}
           onAdopt={(r) => { setBess({ ...bess, kWp: r.kWp }); setTool("bess"); }} />
-      </div>
+      </div>}
       <div style={{ flex: 1, minHeight: 0, display: tool === "summary" ? "flex" : "none" }}>
         <SummaryTab s={summary} rates={rates} setRates={setRates}
           mod={pvMod} inv={pvInv} elec={elec} frame={frame}
