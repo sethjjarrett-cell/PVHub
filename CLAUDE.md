@@ -442,6 +442,13 @@ Deliberate engineering decisions, each stated in the UI's own text:
   everywhere it appears. A value entered by hand is blue, and the table row it
   replaced is still shown, struck through, rather than hidden. Do not collapse the
   four states into one.
+- **Auto size is the smallest size that passes both checks, and it is a button, not a mode.**
+  `autoSize` takes the smallest size whose derated rating carries the design current at the
+  parallel count entered (`recommendSize`), raised to the smallest size within the volt drop
+  limit where that is larger, and says which of the two set it. It is shown live but applied
+  only when pressed, so a size somebody chose is never moved behind their back. A hand-entered
+  base rating is cleared when the size changes, because it belonged to the old size. A size past
+  the IEC table is offered with its extrapolation stated.
 - **A table row is also a control.** Clicking a row of a reference table in the LV cable
   sizing, or a row of the standard's own page in the viewer, sets the input it is looked up on
   (temperature, soil, depth, circuits, size), so the reader can pick straight off the table.

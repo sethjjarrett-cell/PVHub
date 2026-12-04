@@ -408,6 +408,33 @@ function evaluateRow(row, install, st, table, kind, designCurrent) {
   return { own, plan, chain, perCable, short, rec, widthM, params };
 }
 
+/*
+ * The size the parameters call for: the smallest whose derated rating carries the design
+ * current at the parallel count entered, raised to the smallest size that keeps the volt drop
+ * within its limit when that is larger. Grouping, spacing and every factor override carry
+ * across; a hand-entered base rating does not, because it belongs to one size.
+ *   vdMin: { found, size, limit } from the tab's volt drop, or null when it does not depend
+ *          on size (resistance entered by hand)
+ */
+function autoSize(ev, designCurrent, row, table, vdMin) {
+  const rec = recommendSize(ev.params, designCurrent, row.par);
+  if (!rec.found) return { found: false };
+  let size = rec.size, by = "current";
+  if (vdMin?.found && vdMin.size > size) {
+    const t = table.find((r) => r.size >= vdMin.size);
+    if (t) { size = t.size; by = "volt drop"; }
+  }
+  const ov = { ...(ev.params.ov || {}) }; delete ov.base;
+  const d = size === rec.size ? rec.chain : derateLV({ ...ev.params, ov, size });
+  return { found: true, size, by, currentSize: rec.size, derated: d.derated, extrapolated: d.extrapolated,
+    vdUnmet: vdMin ? !vdMin.found : false };
+}
+/* The smallest size whose volt drop is within the limit, from a function giving % for a size. */
+function smallestForVd(sizes, pctFor, limit) {
+  for (const sz of sizes) { const v = pctFor(sz); if (v != null && v <= limit) return { found: true, size: sz, limit, pct: v }; }
+  return { found: false, size: null, limit };
+}
+
 /* =====================================================================
    One installation method, shown in full.
 
@@ -417,7 +444,7 @@ function evaluateRow(row, install, st, table, kind, designCurrent) {
    printing them. Each card carries its own size, its own arithmetic and
    its own verdict, so the three can be compared by eye.
    ===================================================================== */
-function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggle }) {
+function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggle, vdMin }) {
   const focus = method.value;
   const row = st.rows[focus];
   const buried = focus !== "air";
@@ -427,6 +454,8 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
 
   const ev = evaluateRow(row, focus, st, table, kind, designCurrent);
   const { plan, chain, perCable, short, rec } = ev;
+  const auto = autoSize(ev, designCurrent, row, table, vdMin);
+  const useAuto = () => { const ov = { ...(row.ov || {}) }; delete ov.base; upd({ size: auto.size, ov }); };
   const spacingOpts = spacingOptionsFor(focus);
 
   /* Splitting the run lifts the grouping factor, because each trench is
@@ -460,6 +489,12 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
             color: C.text, font: "12px var(--mono)", padding: "3px 6px", outline: "none" }}>
           {table.map((x) => <option key={x.size} value={String(x.size)}>{x.size} mm²</option>)}
         </select>
+        {auto.found && auto.size === row.size
+          ? <span style={{ font: "10.5px system-ui", color: HL.used.text }} title={`Smallest size that passes on ${auto.by}`}>✓ auto size</span>
+          : auto.found
+            ? <button className="btn primary" style={{ padding: "3px 9px", font: "11px system-ui" }} onClick={useAuto}
+                title={`Smallest size that passes, set by ${auto.by}`}>Auto size: {auto.size} mm²</button>
+            : <span style={{ font: "10.5px system-ui", color: "#d67070" }}>no size passes</span>}
         <span style={{ font: "13px var(--mono)", color: C.text }}>
           {chain.derated === null ? "no rating" : `${fmt(chain.derated, 1)} A`}
           <span style={{ color: C.muted, font: "10.5px system-ui" }}> derated</span>
@@ -664,7 +699,54 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
   );
 }
 
-function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
+/* What the auto size would pick for each method, live, with what set it and one button. */
+function AutoSizePanel({ autos, st, onUse, vdMin, kind }) {
+  const differs = METHODS.some((m) => autos[m.value].found && autos[m.value].size !== st.rows[m.value].size);
+  return (
+    <div style={{ width: "100%", marginBottom: 10, padding: "10px 12px", borderRadius: 6,
+      background: differs ? "rgba(232,130,12,0.10)" : C.panel2, border: `1px solid ${differs ? C.accent : C.line}` }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <b style={{ font: "600 12px system-ui", color: C.text }}>Auto size</b>
+        {differs
+          ? <button className="btn primary" onClick={onUse} style={{ padding: "4px 12px" }}>Use the auto sizes</button>
+          : <span style={{ font: "11.5px system-ui", color: HL.used.text }}>✓ All three are at their auto size</span>}
+      </div>
+      <div style={{ font: "11px/1.5 system-ui", color: C.muted, margin: "5px 0 7px" }}>
+        The smallest size that carries the design current with the parameters you have entered
+        {vdMin?.found ? <>, and keeps the volt drop within {fmt(vdMin.limit, 1)} %</> : null}. Cables in
+        parallel, circuits and spacing stay as entered; it updates as you change them.
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {METHODS.map((m) => {
+          const a = autos[m.value], cur = st.rows[m.value].size;
+          return (
+            <div key={m.value} style={{ flex: "1 1 150px", padding: "6px 9px", borderRadius: 5, background: C.panel, border: `1px solid ${C.line}` }}>
+              <div style={{ font: "10.5px system-ui", color: C.muted }}>{m.label}</div>
+              {a.found ? (<>
+                <div style={{ font: "650 15px var(--mono)", color: C.text }}>{a.size} mm²
+                  {a.size !== cur && <span style={{ font: "11px var(--mono)", color: C.muted, fontWeight: 400 }}> (now {cur})</span>}</div>
+                <div style={{ font: "10.5px system-ui", color: C.muted }}>
+                  {a.by === "volt drop" ? `set by volt drop; ${a.currentSize} mm² carries the current` : "set by the current rating"}
+                </div>
+                {a.extrapolated && <div style={{ font: "10.5px system-ui", color: HL.extrap.text }}>
+                  {a.size} mm² is past the IEC table here: its rating is extrapolated. Get the maker&#39;s figure, or consider cables in parallel.</div>}
+              </>) : (
+                <div style={{ font: "11px/1.4 system-ui", color: "#d67070" }}>No size carries it. Add a cable in parallel{m.value !== "air" ? " or split the trench" : ""}.</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {vdMin && !vdMin.found && (
+        <div className="warn" style={{ width: "100%", marginTop: 8 }}>
+          ⚠ No size in the table keeps the volt drop within {fmt(vdMin.limit, 1)} % on this run{kind === "ac" ? " with this many cables per phase" : ""}: these sizes meet the current rating only.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3, vdMin = null }) {
   const code = (n) => `C${firstCode + n}`;
 
   /* A drawing of the cable routes answers the grouping question
@@ -714,6 +796,21 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
 
   const evs = Object.fromEntries(METHODS.map((m) =>
     [m.value, evaluateRow(st.rows[m.value], m.value, st, table, kind, designCurrent)]));
+  const autos = Object.fromEntries(METHODS.map((m) =>
+    [m.value, autoSize(evs[m.value], designCurrent, st.rows[m.value], table, vdMin)]));
+  /* Every method to its auto size in one go, and the volt drop worked on the size of the
+     method in view, so the volt drop section checks a cable somebody would actually lay. */
+  const useAutos = () => {
+    const rows = { ...st.rows };
+    for (const m of METHODS) {
+      const a = autos[m.value];
+      if (!a.found || a.size === rows[m.value].size) continue;
+      const ov = { ...(rows[m.value].ov || {}) }; delete ov.base;
+      rows[m.value] = { ...rows[m.value], size: a.size, ov };
+    }
+    const vd = autos[refMethod]?.found ? autos[refMethod].size : st.vdSize;
+    set({ ...st, rows, ...(vdMin ? { vdSize: vd } : {}) });
+  };
   const focus = refMethod;
   const row = st.rows[focus];
   const { chain, plan } = evs[focus];
@@ -861,10 +958,11 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
 
     <Section code={code(1)} title="All three installation methods">
       <div style={{ width: "100%" }}>
+        <AutoSizePanel autos={autos} st={st} onUse={useAutos} vdMin={vdMin} kind={kind} />
         {METHODS.map((m) => (
           <MethodCard key={m.value} method={m} kind={kind} table={table} st={st} set={set}
             designCurrent={designCurrent} open={!!openCards[m.value]}
-            onToggle={() => toggle(m.value)} />
+            onToggle={() => toggle(m.value)} vdMin={vdMin} />
         ))}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button className="btn" onClick={() => setOpenCards({ air: true, duct: true, ground: true })}>
@@ -1011,6 +1109,12 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
   const pLossPct = pLoss === null || !pString ? null : (pLoss / pString) * 100;
   const maxLen = rUse && imp && st.loop
     ? ((st.vdLimit / 100) * vString) / (imp * rUse * st.loop) : null;
+  /* The smallest size within the volt drop limit. With R typed by hand the drop does not
+     depend on the size chosen, so there is nothing to size on. */
+  const vdMin = st.rMode === "manual" || !vString ? null
+    : smallestForVd(DC_R20.map((x) => x.size), (sz) => {
+      const r = rowFor(DC_R20, sz)?.r; return r == null ? null : (imp * rAtTemp(r, st.tCond, "copper") * lTotal / vString) * 100;
+    }, st.vdLimit);
   const exportXlsx = () => {
     const evs = Object.fromEntries(METHODS.map((m) => [m.value, evaluateRow(st.rows[m.value], m.value, st, DC_CCC, "dc", iDesign)]));
     downloadXlsx(dcCableWorkbook({ st, isc, imp, vmp, nMod, iAuto, iDesign, evs,
@@ -1092,7 +1196,7 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
         </div>
       </Section>
 
-      <LvSizing kind="dc" table={DC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={3} />
+      <LvSizing kind="dc" table={DC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={3} vdMin={vdMin} />
 
       <Section code="C6" title="Voltage drop and power loss">
         <Ask hint="The IEC 60228 table, unless you have the cable maker's figure.">
@@ -1103,7 +1207,9 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
               { value: "manual", label: "Enter R directly" },
             ]} />
         </Ask>
-        <Ask hint="Normally the size the installation methods above settled on. A larger size cuts the drop.">
+        <Ask hint={<>Normally the size the installation methods above settled on. A larger size cuts the drop.
+          {vdMin?.found && <> Smallest within {fmt(st.vdLimit, 1)} %: <b>{vdMin.size} mm²</b>{vdMin.size !== st.vdSize && <button className="btn" style={{ marginLeft: 6, padding: "1px 8px" }} onClick={() => set({ ...st, vdSize: vdMin.size })}>Use it</button>}</>}
+          {vdMin && !vdMin.found && <b style={{ color: C.warn }}> No size is within {fmt(st.vdLimit, 1)} % on this length.</b>}</>}>
           <Sel width="100%" label="Cable size for volt drop" value={String(st.vdSize)}
             onChange={(v) => set({ ...st, vdSize: Number(v) })}
             options={DC_R20.map((x) => ({ value: String(x.size), label: `${x.size} mm²` }))} />
@@ -1200,6 +1306,13 @@ export function CableAcTab({ inv, setInv, st, set, standalone = false, layout = 
   const sTotal = (inv.acKva || 0) * 1000;
   const pLossPct = sTotal ? (pLoss / (sTotal * Math.max(0.1, Math.cos(th)))) * 100 : null;
   const maxLen = zEff && iDesign ? ((st.vdLimit / 100) * st.vRef) / (Math.sqrt(3) * iDesign * zEff) : null;
+  const vdMin = st.rMode === "manual" || !st.vRef ? null
+    : smallestForVd(AL_R20.map((x) => x.size), (sz) => {
+      const r = rowFor(AL_R20, sz)?.r, x = AL_X_TREFOIL.find((v) => v.size === sz)?.x;
+      if (r == null || x == null) return null;
+      const z = (rAtTemp(r, st.tCond, "aluminium") / n) * Math.cos(th) + (x / n) * Math.sin(th);
+      return (Math.sqrt(3) * iDesign * z * st.length / st.vRef) * 100;
+    }, st.vdLimit);
   const exportXlsx = () => {
     const evs = Object.fromEntries(METHODS.map((m) => [m.value, evaluateRow(st.rows[m.value], m.value, st, AC_CCC, "ac", iDesign)]));
     downloadXlsx(acCableWorkbook({ st, inv, linkedI, iDesign, evs,
@@ -1264,7 +1377,7 @@ export function CableAcTab({ inv, setInv, st, set, standalone = false, layout = 
         </div>
       </Section>
 
-      <LvSizing kind="ac" table={AC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={2} />
+      <LvSizing kind="ac" table={AC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={2} vdMin={vdMin} />
 
       <Section code="C5" title="Voltage drop and power loss">
         <Sel label="Impedance source" value={st.rMode}
@@ -1276,6 +1389,10 @@ export function CableAcTab({ inv, setInv, st, set, standalone = false, layout = 
         <Sel label="Cable size for volt drop" value={String(st.vdSize)}
           onChange={(v) => set({ ...st, vdSize: Number(v) })}
           options={AL_R20.map((x) => ({ value: String(x.size), label: `${x.size} mm²` }))} />
+        {vdMin?.found && vdMin.size !== st.vdSize && (
+          <div className="readout">Smallest size within {fmt(st.vdLimit, 1)} %: <b>{vdMin.size} mm²</b>
+            <button className="btn" style={{ marginLeft: 8, padding: "2px 9px" }} onClick={() => set({ ...st, vdSize: vdMin.size })}>Use it</button></div>
+        )}
         {st.rMode === "manual" ? (
           <>
             <Num label="R in use" unit="Ω/m" value={st.rManual} step={0.00001}
