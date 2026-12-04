@@ -4,7 +4,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   fmt, fmtDim, fmtKm, fmtArea, areaUnit, areaVal,
-  C, Num, Sel, Section, WarnList, useNarrow, COARSE,
+  C, Num, Sel, Section, SectionsOpen, WarnList, useNarrow, COARSE,
   Working, NumS, NumO, Page,
 } from "./ui.jsx";
 import { CableDcTab, CableAcTab, CableMvTab, ShortCircuitTab } from "./CableTools.jsx";
@@ -2704,6 +2704,20 @@ function SiteCanvas({
 /* =====================================================================
    App
    ===================================================================== */
+/* One step of the layout's quick start: a number, a title, and a tick once it is done. */
+function QsStep({ n, title, done, children }) {
+  return (
+    <div style={{ padding: "11px 16px", borderBottom: `1px solid ${C.line}` }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <span style={{ width: 20, height: 20, borderRadius: 10, display: "inline-flex", alignItems: "center", justifyContent: "center",
+          font: "700 11px var(--mono)", background: done ? "#2f9e44" : C.accent, color: "#111" }}>{done ? "✓" : n}</span>
+        <span style={{ font: "600 12.5px system-ui", color: C.text }}>{title}</span>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{children}</div>
+    </div>
+  );
+}
+
 function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw, uiMode, reg, onSummary, inv, setInv, loc, setLoc }) {
   const [pitchCfg, setPitchCfg] = useState({ rowPitch: 5.5, endGap: 1.0, spacingMode: "pitch" });
   const [site, setSite] = useState({ setback: 10 });
@@ -2817,6 +2831,18 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
   };
 
   const geo = useMemo(() => computeFrameGeometry(module, frame), [module, frame]);
+  /* The quick start edits a draft of the three things most people change (structure, tilt,
+     pitch) and Generate applies them, so the layout is rebuilt once, on purpose, rather than on
+     every keystroke. The draft follows the applied values whenever they change elsewhere. */
+  const [qs, setQs] = useState({ mounting: frame.mounting, tilt: frame.tilt, pitch: pitchCfg.rowPitch });
+  useEffect(() => { setQs({ mounting: frame.mounting, tilt: frame.tilt, pitch: pitchCfg.rowPitch }); },
+    [frame.mounting, frame.tilt, pitchCfg.rowPitch]);
+  const qsPending = qs.mounting !== frame.mounting || qs.pitch !== pitchCfg.rowPitch
+    || (qs.mounting !== "tracker" && qs.tilt !== frame.tilt);
+  /* After Generate, land on the recommended variant once the new set exists. */
+  const pickRec = useRef(false);
+  const qsGeo = useMemo(() => computeFrameGeometry(module, { ...frame, mounting: qs.mounting, tilt: qs.tilt }),
+    [module, frame, qs.mounting, qs.tilt]);
 
   // Stupid mode: the DC/AC ratio is meaningful only if it sizes the block, so do that
   useEffect(() => {
@@ -3333,6 +3359,9 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
       (v.score + (v.bonus || 0) > (variants[best]?.score ?? -1) + (variants[best]?.bonus || 0) ? i : best), 0),
     [variants]
   );
+  useEffect(() => {
+    if (pickRec.current && variants.length) { pickRec.current = false; setActiveIdx(recommendedIdx); }
+  }, [variants, recommendedIdx]);
   const cabling = useMemo(() => {
     const v = variants[Math.min(activeIdx, variants.length - 1)];
     if (!v || v.kind !== "block" || !v.blocks.length) return null;
@@ -3616,7 +3645,7 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
               LAYOUT GENERATOR
             </div>
             <div style={{ font: "11px system-ui, sans-serif", color: C.muted, marginTop: 3 }}>
-              Phase 3 — staggered rows, paired corridors, frame sizing
+              Site, structure, pitch, then generate. Everything else is under More settings.
             </div>
           </div>
           {narrow && (
@@ -3627,59 +3656,114 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
         </div>
 
         <div style={{ overflowY: "auto", flex: 1 }}>
-          {/* 01 SITE */}
-          <Section code="01" title="Site boundary">
-            <Num label="Boundary setback" unit="m" value={site.setback} step={0.5} min={0}
-              onChange={(v) => setSite({ ...site, setback: v })} />
+          {/* ================= QUICK START ================= */}
+          <QsStep n="1" title="Site boundary" done={polygon.length >= 3}>
+            <div style={{ width: "100%", font: "11.5px/1.5 system-ui", color: C.muted }}>
+              {polygon.length >= 3
+                ? <>Boundary loaded: <b style={{ color: C.text }}>{fmtArea(areaM2)}</b>. Drag its corners on the map to adjust.</>
+                : <>Draw it on the map (click the corners, right-click to close), or import a file.</>}
+            </div>
+            <button className="btn" onClick={() => { pushHist(); setPolygonRaw([]); setDraft([]); setDrawTarget("boundary"); setMode("draw"); if (narrow) setPanelOpen(false); }}>
+              {polygon.length >= 3 ? "Draw a new one" : "Draw on the map"}</button>
+            <label className="btn" style={{ cursor: "pointer" }}>Import KML / DXF / PDF
+              <input type="file" accept=".kmz,.kml,.dxf,.csv,.xyz,.txt,.pdf" style={{ display: "none" }}
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportFile(f); e.target.value = ""; }} />
+            </label>
+            <button className="btn" onClick={() => replaceBoundary(EXAMPLE_BOUNDARY)}>Example</button>
+            {importMsg && <div className="readout" style={{ width: "100%", font: "10.5px/1.5 system-ui" }}>{importMsg}</div>}
+          </QsStep>
 
-            <div className="fld" style={{ justifyContent: "flex-end" }}>
-              <span className="fld-l">Area</span>
-              <div className="readout" style={{ padding: "6px 10px" }}>
-                {polygon.length >= 3 ? fmtArea(polygonArea(polygon)) : "—"}
+          <QsStep n="2" title="Structure" done={qs.mounting === frame.mounting && (qs.mounting === "tracker" || qs.tilt === frame.tilt)}>
+            <div style={{ display: "flex", gap: 6, width: "100%" }}>
+              {[["fixed", "Fixed tilt"], ["tracker", "Tracker"], ["ew", "East–West"]].map(([v, l]) => (
+                <button key={v} className={`btn ${qs.mounting === v ? "primary" : ""}`} style={{ flex: 1, padding: "8px 4px" }}
+                  onClick={() => setQs({ ...qs, mounting: v })}>{l}</button>
+              ))}
+            </div>
+            <div style={{ width: "100%", font: "10.5px/1.5 system-ui", color: C.muted }}>
+              {qs.mounting === "fixed" ? "Rows run east–west and face the equator."
+                : qs.mounting === "tracker" ? "Single-axis trackers, axis north–south, turning east to west."
+                  : "Pairs of rows facing east and west, axis north–south."}
+            </div>
+            {qs.mounting !== "tracker" && (
+              <Num label="Tilt" unit="°" value={qs.tilt} step={1} min={0} max={60}
+                onChange={(v) => setQs({ ...qs, tilt: v })} />
+            )}
+          </QsStep>
+
+          <QsStep n="3" title="Row pitch" done={qs.pitch === pitchCfg.rowPitch}>
+            <Num label={qs.mounting === "fixed" ? "Pitch, north–south, centre to centre" : "Pitch, east–west, centre to centre"}
+              unit="m" value={qs.pitch} step={0.1} min={0.1} width="100%"
+              onChange={(v) => setQs({ ...qs, pitch: v })} />
+            <div style={{ width: "100%", font: "11px/1.5 var(--mono)", color: qs.pitch <= qsGeo.planAcross ? C.warn : C.muted }}>
+              clear gap {fmtDim(Math.max(0, qs.pitch - qsGeo.planAcross))} m · ground cover {fmt(qs.pitch > 0 ? qsGeo.collectW / qs.pitch : 0, 2)}
+              {qs.pitch <= qsGeo.planAcross && " · rows overlap: widen the pitch"}
+            </div>
+            <div style={{ width: "100%", font: "10.5px/1.5 system-ui", color: C.muted }}>
+              Wider rows shade each other less but fit fewer modules. The Yield report&#39;s pitch trade-off compares them.
+            </div>
+          </QsStep>
+
+          <QsStep n="4" title="Generate" done={!qsPending && !!active}>
+            <button className={`btn ${qsPending || !active ? "primary" : ""}`}
+              style={{ width: "100%", padding: "10px", font: "600 13px system-ui",
+                ...(!qsPending && active ? { color: "#7fd694", borderColor: "rgba(47,158,68,0.5)", background: "transparent", cursor: "default" } : {}) }}
+              disabled={polygon.length < 3 || (!qsPending && !!active)}
+              onClick={() => { pickRec.current = true; setFrame({ ...frame, mounting: qs.mounting, tilt: qs.tilt }); setPitchCfg({ ...pitchCfg, rowPitch: qs.pitch }); if (narrow) setPanelOpen(false); }}>
+              {polygon.length < 3 ? "Add a boundary first" : qsPending ? "Generate layout" : active ? "✓ Layout is up to date" : "Generate layout"}
+            </button>
+            {active && !qsPending && (
+              <div style={{ width: "100%", padding: "9px 11px", borderRadius: 6, background: "rgba(47,158,68,0.10)", border: "1px solid rgba(47,158,68,0.45)" }}>
+                <div style={{ font: "650 16px var(--mono)", color: C.text }}>{fmt(active.dcMWp, 2)} MWp
+                  <span style={{ font: "12px var(--mono)", color: C.muted, fontWeight: 400 }}> · {fmt(active.inverters * invAcKw / 1000, 2)} MWac</span></div>
+                <div style={{ font: "11px/1.6 system-ui", color: C.muted }}>
+                  {fmt(active.modules, 0)} modules · {active.inverters} inverters, {fmt(active.fill * 100, 0)}% filled with strings
+                  {variants.length > 1 && <><br />Showing {String.fromCharCode(65 + active.idx)}, {active.name}{active.idx === recommendedIdx ? " (recommended)" : ""}.</>}
+                </div>
+                {variants.length > 1 && (
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 7, alignItems: "center" }}>
+                    <span style={{ font: "10.5px system-ui", color: C.muted }}>Variants:</span>
+                    {variants.map((v) => (
+                      <button key={v.idx} className={`btn ${v.idx === active.idx ? "primary" : ""}`} style={{ padding: "2px 8px", fontSize: 11 }}
+                        title={v.name} onClick={() => setActiveIdx(v.idx)}>
+                        {String.fromCharCode(65 + v.idx)}{v.idx === recommendedIdx ? " ★" : ""} {fmt(v.dcMWp, 1)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {narrow && <button className="btn" style={{ marginTop: 7 }} onClick={() => setPanelOpen(false)}>See it on the map</button>}
               </div>
-            </div>
-            {polygon.length >= 3 && terrain && (() => {
-              const b = bboxOf(polygon);
-              const ov = !(b.maxX < terrain.x0 || b.minX > terrain.x0 + terrain.nx * terrain.cell ||
-                           b.maxY < terrain.y0 || b.minY > terrain.y0 + terrain.ny * terrain.cell);
-              return ov ? null : (
-                <div className="warn" style={{ width: "100%" }}>
-                  ⚠ The terrain surface does not overlap this boundary — they are probably in
-                  different coordinate systems. Re-import both from the same DXF, or clear the
-                  terrain and try again.
-                </div>
-              );
-            })()}
-            {polygon.length >= 3 && (() => {
-              const bb = bboxOf(polygon);
-              const vert = geo.mounting !== "fixed";
-              const axisExtent = vert ? bb.maxY - bb.minY : bb.maxX - bb.minX;
-              const need = geo.alongLen + 2 * site.setback;
-              return axisExtent < need * 1.6 ? (
-                <div className="warn" style={{ width: "100%" }}>
-                  ⚠ Frames are {fmt(geo.alongLen, 0)} m long but the site is only
-                  {" "}{fmt(axisExtent, 0)} m across in that direction, so few rows fit.
-                  Shorten the frame (step 3) or check the boundary scale — vertices drawn by
-                  hand are in metres at the current zoom.
-                </div>
-              ) : null;
-            })()}
-            <div style={{ display: "flex", gap: 8, width: "100%", flexWrap: "wrap" }}>
-              <button className="btn" onClick={() => replaceBoundary(EXAMPLE_BOUNDARY)}>Load example</button>
-              <button className="btn" onClick={() => { pushHist(); setPolygonRaw([]); setDraft([]); setMode("draw"); }}>Clear</button>
-              <button className="btn" onClick={() => exportLayoutDxf(false)}
-                disabled={!active || !polygon.length}
-                title="Boundary, blocks, routed cable and substations — the general arrangement"
-                style={active && polygon.length
-                  ? { background: "#3a96e0", borderColor: "#3a96e0", color: "#06121c", fontWeight: 600 } : {}}>
-                Export DXF
+            )}
+            {polygon.length >= 3 && !qsPending && !active && (
+              <div className="warn" style={{ width: "100%" }}>⚠ Nothing fits with these settings: check the frame size and pitch under More settings.</div>
+            )}
+          </QsStep>
+
+          <QsStep n="5" title="Export" done={false}>
+            <button className="btn" onClick={() => exportLayoutDxf(false)}
+              disabled={!active || !polygon.length}
+              title="Boundary, blocks, routed cable and substations — the general arrangement"
+              style={active && polygon.length
+                ? { background: "#3a96e0", borderColor: "#3a96e0", color: "#06121c", fontWeight: 600 } : {}}>
+              Export DXF
               </button>
-              <button className="btn" onClick={() => exportLayoutDxf(true)}
-                disabled={!active || !polygon.length}
-                title="The same, plus every frame rectangle — large on a big site">
-                + frames
+            <button className="btn" onClick={() => exportLayoutDxf(true)}
+              disabled={!active || !polygon.length}
+              title="The same, plus every frame rectangle — large on a big site">
+              + frames
               </button>
-            </div>
+            <button className="btn" disabled={!active || !polygon.length || pvcGaps.length > 0} onClick={exportPvc}
+              title="PVCollada 2.0, read by PVsyst and PVcase">PVCollada</button>
+            {active && polygon.length > 0 && (
+              <div style={{ width: "100%", font: "10.5px/1.5 system-ui", color: cadFrame.kind === "local" ? C.warn : C.muted }}>
+                {cadFrame.kind === "local" ? "Not placed on the earth: import the boundary as KML to export in real coordinates." : cadFrame.note}
+              </div>
+            )}
+            {pvcGaps.length > 0 && active && (
+              <div style={{ width: "100%", font: "10.5px/1.5 system-ui", color: C.warn }}>PVCollada still needs: {pvcGaps.join("; ")} (under What each export contains).</div>
+            )}
+            <details style={{ width: "100%" }}>
+              <summary style={{ font: "11px system-ui", color: C.muted, cursor: "pointer" }}>What each export contains</summary>
             {active && polygon.length > 0 && (
               <div className="readout" style={{ width: "100%", font: "10.5px/1.6 system-ui" }}>
                 <b>Export DXF</b> writes the general arrangement — boundary, block outlines with
@@ -3731,6 +3815,62 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
                 {pvcMsg && <div className="readout">{pvcMsg}</div>}
               </div>
             )}
+            </details>
+          </QsStep>
+
+          <details className="sec" style={{ borderTop: `1px solid ${C.line}` }}>
+            <summary>
+              <span className="sec-code">+</span>
+              <span className="sec-title">More settings</span>
+              <span className="sec-caret">▾</span>
+            </summary>
+            <div style={{ font: "10.5px/1.5 system-ui", color: C.muted, padding: "0 16px 8px" }}>
+              Boundary tools and terrain, exclusions and access, module and frame, stagger, electrical
+              grouping, cable grouping, blocks and corridors, and the variants compared in full. Each
+              heading opens on its own.
+            </div>
+            <SectionsOpen.Provider value={false}>
+          {/* 01 SITE */}
+          <Section code="01" title="Site boundary">
+            <Num label="Boundary setback" unit="m" value={site.setback} step={0.5} min={0}
+              onChange={(v) => setSite({ ...site, setback: v })} />
+
+            <div className="fld" style={{ justifyContent: "flex-end" }}>
+              <span className="fld-l">Area</span>
+              <div className="readout" style={{ padding: "6px 10px" }}>
+                {polygon.length >= 3 ? fmtArea(polygonArea(polygon)) : "—"}
+              </div>
+            </div>
+            {polygon.length >= 3 && terrain && (() => {
+              const b = bboxOf(polygon);
+              const ov = !(b.maxX < terrain.x0 || b.minX > terrain.x0 + terrain.nx * terrain.cell ||
+                           b.maxY < terrain.y0 || b.minY > terrain.y0 + terrain.ny * terrain.cell);
+              return ov ? null : (
+                <div className="warn" style={{ width: "100%" }}>
+                  ⚠ The terrain surface does not overlap this boundary — they are probably in
+                  different coordinate systems. Re-import both from the same DXF, or clear the
+                  terrain and try again.
+                </div>
+              );
+            })()}
+            {polygon.length >= 3 && (() => {
+              const bb = bboxOf(polygon);
+              const vert = geo.mounting !== "fixed";
+              const axisExtent = vert ? bb.maxY - bb.minY : bb.maxX - bb.minX;
+              const need = geo.alongLen + 2 * site.setback;
+              return axisExtent < need * 1.6 ? (
+                <div className="warn" style={{ width: "100%" }}>
+                  ⚠ Frames are {fmt(geo.alongLen, 0)} m long but the site is only
+                  {" "}{fmt(axisExtent, 0)} m across in that direction, so few rows fit.
+                  Shorten the frame (step 3) or check the boundary scale — vertices drawn by
+                  hand are in metres at the current zoom.
+                </div>
+              ) : null;
+            })()}
+            <div style={{ display: "flex", gap: 8, width: "100%", flexWrap: "wrap" }}>
+              <button className="btn" onClick={() => replaceBoundary(EXAMPLE_BOUNDARY)}>Load example</button>
+              <button className="btn" onClick={() => { pushHist(); setPolygonRaw([]); setDraft([]); setMode("draw"); }}>Clear</button>
+            </div>
             <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
               <label className="btn" style={{ textAlign: "center", cursor: "pointer" }}>
                 Import KMZ / KML / DXF / XYZ / CSV / PDF (boundary + terrain)
@@ -4600,6 +4740,8 @@ function LayoutTool({ module, setModule, frame, setFrame, elec, setElec, invAcKw
               normalised across the set. Treat it as a sorting aid, not a verdict.
             </div>
           </Section>
+            </SectionsOpen.Provider>
+          </details>
         </div>
       </div>
 

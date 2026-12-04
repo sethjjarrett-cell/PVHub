@@ -6,7 +6,7 @@
    without importing the whole application back into themselves. Nothing
    here knows anything about PV — it is presentation only.
    ===================================================================== */
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext, createContext } from "react";
 
 const fmt = (v, dp = 2) =>
   Number(v).toLocaleString("en-GB", { maximumFractionDigits: dp, minimumFractionDigits: 0 });
@@ -73,9 +73,13 @@ function Sel({ label, value, onChange, options, width }) {
   );
 }
 
+/* Whether a Section starts open. A tool can put a run of sections under a Provider with false
+   so they arrive as a list of headings, each expandable, rather than a wall of inputs. */
+const SectionsOpen = createContext(true);
 function Section({ code, title, children }) {
+  const open = useContext(SectionsOpen);
   return (
-    <details open className="sec">
+    <details open={open} className="sec">
       <summary>
         <span className="sec-code">{code}</span>
         <span className="sec-title">{title}</span>
@@ -305,6 +309,6 @@ function FromLayout({ title, rows, notes, onTake, button, taken, children }) {
 
 export {
   fmt, fmtDim, fmtKm, fmtArea, areaUnit, areaVal,
-  C, Num, Sel, Section, WarnList, useNarrow, COARSE,
+  C, Num, Sel, Section, SectionsOpen, WarnList, useNarrow, COARSE,
   Working, NumS, NumO, Page, Rows, FromLayout,
 };

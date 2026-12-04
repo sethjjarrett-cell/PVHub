@@ -664,6 +664,15 @@ Deliberate engineering decisions, each stated in the UI's own text:
   model that costs nothing for the extra ground answers "wider" for ever. Cable, land and
   array capex are all in the net figure, and which of capacity or site is held fixed is an
   explicit choice, not an assumption.
+- **The layout opens on a quick start, and everything else is folded.** Five steps: boundary,
+  structure (fixed, tracker, east-west, with tilt), pitch, Generate, export. The structure,
+  tilt and pitch there are a draft; Generate applies them to `frame` and `pitchCfg`, so the
+  layout is rebuilt once on purpose and then lands on the recommended variant. The draft follows
+  the applied values whenever they change elsewhere. Every other section sits under one closed
+  "More settings", rendered inside `SectionsOpen.Provider value={false}` (from `src/ui.jsx`) so
+  each arrives closed and opens on its own. The long export explanations are behind "What each
+  export contains". Add a new layout input under More settings, not to the quick start, unless
+  most people change it on most sites.
 - **Frames are never rotated to follow a boundary** — alignment is done by staggering frame
   ends, so tracking geometry and yield are preserved.
 - **A capacity requirement and a load-following question are never conflated.** "35 MW for
