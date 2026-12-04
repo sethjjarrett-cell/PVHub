@@ -27,6 +27,8 @@ import { BessTab } from "./BessTool.jsx";
 import { RoofDesignerTab, ROOF_PLANE_DEFAULT } from "./RoofDesigner.jsx";
 import { RooftopCadTab, ROOFTOP_DEFAULT } from "./RooftopCad.jsx";
 import { IS_BETA, EDITION_NAME, OTHER_EDITION } from "./edition.js";
+import { stringWorkbook } from "./stringWorkbook.js";
+import { downloadXlsx } from "./xlsx.js";
 import { CostingTab, COSTING_DEFAULT } from "./CostingTool.jsx";
 import { analyseTrenches, layoutToDxf } from "./layoutDxf.js";
 import { parseDxf as readDxf, pickOutline, routeLengths } from "./dxfRead.js";
@@ -5171,6 +5173,16 @@ function StringSizingTool({ mod, setMod, inv, setInv, frameP, onAdopt, uiMode, l
       </div>
 
       <div style={{ flex: 1, overflowY: "auto", padding: "18px 22px", minWidth: 0 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+          <button className="btn primary"
+            onClick={() => downloadXlsx(stringWorkbook({ mod, inv, tSrc, siteT, frameP, nSel, r }), "pvhub-string-sizing.xlsx")}>
+            Download the workings (Excel)
+          </button>
+          <span style={{ font: "11px/1.5 system-ui", color: C.muted, flex: "1 1 260px" }}>
+            Every input as a named cell and every step below as a live Excel formula, beside the
+            figure shown here and a check that the two agree.
+          </span>
+        </div>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
           {[
             ["Max N (cold Voc)", r.bad ? "—" : r.nMax],

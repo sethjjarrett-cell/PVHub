@@ -41,6 +41,22 @@ import {
   MV_GROUP_DIRECT, MV_GROUP_DUCT, MV_SPACINGS,
   CONDUCTOR, INSULATION, materialK, adiabaticK, peakFactor, dcHeatFactor,
 } from "./cableData.js";
+import { dcCableWorkbook, acCableWorkbook, mvCableWorkbook } from "./cableWorkbook.js";
+import { downloadXlsx } from "./xlsx.js";
+
+/* The download that hands the tab's calculation over as an Excel workbook to check by hand. */
+function WorkbookButton({ onClick, what }) {
+  return (
+    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "0 0 12px" }}>
+      <button className="btn primary" onClick={onClick}>Download the workings (Excel)</button>
+      <span style={{ font: "11px/1.5 system-ui", color: C.muted, flex: "1 1 260px" }}>
+        {what} Every input as a named cell, every table value with its standard, table and row,
+        every result as a live Excel formula beside the figure shown here and a check that the two
+        agree.
+      </span>
+    </div>
+  );
+}
 
 /* ---------------------------------------------------------------
    Temperature correction of conductor resistance.
@@ -895,12 +911,18 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
   const pLossPct = pLoss === null || !pString ? null : (pLoss / pString) * 100;
   const maxLen = rUse && imp && st.loop
     ? ((st.vdLimit / 100) * vString) / (imp * rUse * st.loop) : null;
+  const exportXlsx = () => {
+    const evs = Object.fromEntries(METHODS.map((m) => [m.value, evaluateRow(st.rows[m.value], m.value, st, DC_CCC, "dc", iDesign)]));
+    downloadXlsx(dcCableWorkbook({ st, isc, imp, vmp, nMod, iAuto, iDesign, evs,
+      vd: { r20, rUse, lTotal, dV, dVpct, pLoss, pLossPct, maxLen, vString, pString } }), "pvhub-dc-cable.xlsx");
+  };
 
   return (
     <Page wide>
       <div className="tbl" style={{ marginBottom: 10 }}>
         CABLE SIZING — DC STRING / ARRAY (H1Z2Z2-K COPPER, XLPO, 2 LOADED CONDUCTORS)
       </div>
+      <WorkbookButton onClick={exportXlsx} what="The DC calculation for all three installation methods and the volt drop." />
 
       {standalone ? (
         /* Nothing upstream to import from, so these are plain inputs.
@@ -1056,12 +1078,18 @@ export function CableAcTab({ inv, setInv, st, set, standalone = false, layout = 
   const sTotal = (inv.acKva || 0) * 1000;
   const pLossPct = sTotal ? (pLoss / (sTotal * Math.max(0.1, Math.cos(th)))) * 100 : null;
   const maxLen = zEff && iDesign ? ((st.vdLimit / 100) * st.vRef) / (Math.sqrt(3) * iDesign * zEff) : null;
+  const exportXlsx = () => {
+    const evs = Object.fromEntries(METHODS.map((m) => [m.value, evaluateRow(st.rows[m.value], m.value, st, AC_CCC, "ac", iDesign)]));
+    downloadXlsx(acCableWorkbook({ st, inv, linkedI, iDesign, evs,
+      vd: { r20, rUse, xUse, zEff, dV, dVpct, pLoss, pLossPct, maxLen } }), "pvhub-ac-cable.xlsx");
+  };
 
   return (
     <Page wide>
       <div className="tbl" style={{ marginBottom: 10 }}>
         CABLE SIZING — AC INVERTER TO TRANSFORMER (ALUMINIUM XLPE, THREE SINGLE-CORES IN TREFOIL)
       </div>
+      <WorkbookButton onClick={exportXlsx} what="The AC calculation for all three installation methods and the volt drop." />
 
       {lvRuns && (
         <FromLayout title="Run length, as the layout routed it"
@@ -1282,6 +1310,8 @@ export function CableMvTab({ st, set, layout = null }) {
       <div className="tbl" style={{ marginBottom: 10 }}>
         CABLE SIZING — MV COLLECTOR RING (3 × 1c ALUMINIUM XLPE 19/33 kV, IEC 60502-2, TREFOIL)
       </div>
+      <WorkbookButton onClick={() => downloadXlsx(mvCableWorkbook({ st, caps, runs, iInv, bom }), "pvhub-mv-cable.xlsx")}
+        what="The capacity of every size, the run table with the current building along each branch, and the cable by size." />
 
       {mvRuns && (
         <FromLayout title="The MV runs, as the layout routed them"
