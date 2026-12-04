@@ -472,7 +472,10 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
     }
   }
 
-  const pass = chain.derated !== null && !short;
+  /* Volt drop is checked on the card too, so a size below the auto size visibly fails rather
+     than reading PASS on current alone. vdMin.size is the smallest size within the limit. */
+  const vdShort = !!vdMin && (vdMin.found ? row.size < vdMin.size : true);
+  const pass = chain.derated !== null && !short && !vdShort;
   const util = chain.derated ? (perCable / chain.derated) * 100 : NaN;
   const edge = chain.derated === null ? "#d67070" : pass ? HL.used.line : "#d67070";
 
@@ -508,7 +511,9 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
           ? <span className="wk-status bad">NO RATING</span>
           : short
             ? <span className="wk-status bad">{fmt(short.overPct, 0)}% OVER</span>
-            : <span className="wk-status ok">PASS</span>}
+            : vdShort
+              ? <span className="wk-status bad">VOLT DROP</span>
+              : <span className="wk-status ok">PASS</span>}
         {chain.extrapolated && (
           <span style={{ font: "10.5px system-ui", color: HL.extrap.text }}>extrapolated rating</span>
         )}
@@ -651,12 +656,23 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
                   )}
                 </ul>
               </div>
+            ) : vdShort ? (
+              <div className="warn" style={{ width: "100%" }}>
+                &#9888; <b>Carries the current</b> ({fmt(perCable, 1)} A against {fmt(chain.derated, 1)} A),
+                {" "}<b>but the volt drop is over {fmt(vdMin.limit, 1)} %</b> at {row.size} mm&#178;.
+                {vdMin.found
+                  ? <> The smallest size within the limit is <b>{vdMin.size} mm&#178;</b>.
+                      <button className="btn" style={{ marginLeft: 8, padding: "2px 9px" }} onClick={useAuto}>
+                        Use {auto.found ? auto.size : vdMin.size} mm&#178;</button></>
+                  : <> No size in the table is within it on this length: shorten the run or add a cable in parallel.</>}
+              </div>
             ) : (
               <div className="readout" style={{ border: `1px solid ${HL.used.line}`, background: HL.used.bg }}>
                 <b>Passes.</b> {fmt(perCable, 1)} A per cable against {fmt(chain.derated, 1)} A derated,
-                {" "}{fmt(util, 0)}% utilised with {fmt(chain.derated - perCable, 1)} A of headroom.
-                {chain.derated / Math.max(1e-9, perCable) > 2
-                  ? " That is a lot of headroom; a smaller size may be cheaper."
+                {" "}{fmt(util, 0)}% utilised with {fmt(chain.derated - perCable, 1)} A of headroom
+                {vdMin?.found ? <>, and within the {fmt(vdMin.limit, 1)} % volt drop limit</> : null}.
+                {auto.found && auto.size < row.size
+                  ? <> {auto.size} mm&#178; also passes and is smaller.</>
                   : ""}
               </div>
             )}
@@ -726,7 +742,8 @@ function AutoSizePanel({ autos, st, onUse, vdMin, kind }) {
                 <div style={{ font: "650 15px var(--mono)", color: C.text }}>{a.size} mm²
                   {a.size !== cur && <span style={{ font: "11px var(--mono)", color: C.muted, fontWeight: 400 }}> (now {cur})</span>}</div>
                 <div style={{ font: "10.5px system-ui", color: C.muted }}>
-                  {a.by === "volt drop" ? `set by volt drop; ${a.currentSize} mm² carries the current` : "set by the current rating"}
+                  current needs {a.currentSize} mm²{vdMin?.found ? `, volt drop needs ${vdMin.size} mm²` : ""}
+                  {vdMin?.found ? <b style={{ color: C.text }}> → {a.by === "volt drop" ? "volt drop" : "current"} sets it</b> : null}
                 </div>
                 {a.extrapolated && <div style={{ font: "10.5px system-ui", color: HL.extrap.text }}>
                   {a.size} mm² is past the IEC table here: its rating is extrapolated. Get the maker&#39;s figure, or consider cables in parallel.</div>}
@@ -1528,11 +1545,12 @@ export function CableMvTab({ st, set, layout = null }) {
   const worstV = runs.length ? Math.max(...runs.map((r) => r.cumPct)) : 0;
   const totalLen = runs.reduce((a, r) => a + r.len, 0);
 
-  /* Auto size. Each run first takes the smallest size that carries its own cumulative current.
-     Then, on any branch whose drop at the far end is over the limit, the run losing the most
-     volts goes up one size, and again, until the branch is within it or nothing can grow. The
-     drop is what a branch is checked on, so that is where it is fixed, and the run doing the
-     most damage is the cheapest place to fix it. */
+  /* Auto size, the smallest sizes that are sufficient. Each run first takes the smallest size
+     that carries its own cumulative current. Then, on any branch whose drop at the far end is
+     over the limit, the smallest size floor that brings it within the limit is found by trying
+     each size in turn: every run below the floor is raised to it, and runs already above it
+     (because of their current) are left alone. Scanning upward means the first floor that works
+     is the lowest one that does. */
   const auto = useMemo(() => {
     const cos = Math.cos(th), sin = Math.sin(th);
     let cum = 0, last = null;
@@ -1547,19 +1565,33 @@ export function CableMvTab({ st, set, layout = null }) {
     };
     const groups = [];
     st.runs.forEach((rn, i) => { if (!groups.length || st.runs[i - 1].branch !== rn.branch) groups.push([]); groups[groups.length - 1].push(i); });
-    const unmet = [];
+    const unmet = [], floors = {};
+    const pctOf = (g, sizeOf) => (st.kv > 0 ? (g.reduce((a, i) => a + dvOf(i, sizeOf(i)), 0) / (st.kv * 1000)) * 100 : 0);
     for (const g of groups) {
-      for (let k = 0; k < 60; k++) {
-        const pct = st.kv > 0 ? (g.reduce((a, i) => a + dvOf(i, out[i].size), 0) / (st.kv * 1000)) * 100 : 0;
-        if (pct <= st.vdLimit) break;
-        const grow = g.filter((i) => caps.findIndex((c) => c.size === out[i].size) < caps.length - 1)
-          .sort((a, b) => dvOf(b, out[b].size) - dvOf(a, out[a].size))[0];
-        if (grow === undefined) { unmet.push(st.runs[g[0]].branch); break; }
-        out[grow] = { ...out[grow], size: caps[caps.findIndex((c) => c.size === out[grow].size) + 1].size, by: "volt drop" };
+      if (pctOf(g, (i) => out[i].size) <= st.vdLimit) continue;
+      const floor = caps.find((c) => pctOf(g, (i) => Math.max(out[i].size, c.size)) <= st.vdLimit);
+      if (!floor) { unmet.push(st.runs[g[0]].branch); continue; }
+      floors[st.runs[g[0]].branch] = floor.size;
+      for (const i of g) if (out[i].size < floor.size) out[i] = { ...out[i], size: floor.size, by: "volt drop", currentSize: out[i].size };
+      /* The floor is uniform, so with its neighbours raised a run may need less than the floor.
+         Step each raised run down while its current and the branch drop still pass, until none
+         can move: then no run on the branch is bigger than it has to be. */
+      for (let moved = true; moved;) {
+        moved = false;
+        for (const i of g) {
+          if (out[i].by !== "volt drop") continue;
+          const k = caps.findIndex((c) => c.size === out[i].size);
+          if (k <= 0 || caps[k - 1].size < out[i].currentSize) continue;
+          const down = caps[k - 1].size;
+          if (pctOf(g, (j) => (j === i ? down : out[j].size)) <= st.vdLimit) {
+            out[i] = down === out[i].currentSize ? { ...out[i], size: down, by: "current" } : { ...out[i], size: down };
+            moved = true;
+          }
+        }
       }
     }
     const rows = out.map((o, i) => ({ ...o, i, now: st.runs[i].size, extrap: !!caps.find((c) => c.size === o.size)?.extrap }));
-    return { rows, unmet, changes: rows.filter((r) => r.found && r.size !== r.now) };
+    return { rows, unmet, floors, changes: rows.filter((r) => r.found && r.size !== r.now) };
   }, [st.runs, iInv, caps, th, st.kv, st.tCond, st.vdLimit]);
   const useAuto = () => set({ ...st, runs: st.runs.map((r, i) => (auto.rows[i].found ? { ...r, size: auto.rows[i].size } : r)) });
 
@@ -1717,8 +1749,9 @@ export function CableMvTab({ st, set, layout = null }) {
           </div>
           <div style={{ font: "11px/1.5 system-ui", color: C.muted, marginTop: 5 }}>
             The smallest size for each run that carries the current building up along its branch, with
-            the derating in C2, raised where a branch&#39;s volt drop is over {fmt(st.vdLimit, 1)} % (the run
-            losing the most volts first). Installation and routes stay as entered.
+            the derating in C2. Where a branch&#39;s volt drop is over {fmt(st.vdLimit, 2)} %, runs are raised
+            just far enough to bring it within the limit, and none is left larger than it needs to be:
+            one size smaller on any run fails on current or volt drop. Installation and routes stay as entered.
           </div>
           {auto.changes.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
@@ -1726,7 +1759,7 @@ export function CableMvTab({ st, set, layout = null }) {
                 <span key={r.i} style={{ font: "11px var(--mono)", padding: "3px 8px", borderRadius: 4,
                   background: C.panel, border: `1px solid ${C.line}`, color: r.extrap ? HL.extrap.text : C.text }}>
                   {st.runs[r.i].from}→{st.runs[r.i].to}: {r.now} → <b>{r.size}</b> mm²
-                  <span style={{ color: C.muted, fontFamily: "system-ui" }}> {r.by === "volt drop" ? "volt drop" : "current"}{r.extrap ? ", extrapolated" : ""}</span>
+                  <span style={{ color: C.muted, fontFamily: "system-ui" }}> {r.by === "volt drop" ? `volt drop (current needs ${r.currentSize})` : "current"}{r.extrap ? ", extrapolated" : ""}</span>
                 </span>
               ))}
             </div>
@@ -1739,7 +1772,7 @@ export function CableMvTab({ st, set, layout = null }) {
           )}
           {auto.unmet.length > 0 && (
             <div className="warn" style={{ width: "100%", marginTop: 7 }}>
-              ⚠ Branch {auto.unmet.join(", ")} is over {fmt(st.vdLimit, 1)} % even at the largest size: shorten it or feed it from the other end.
+              ⚠ Branch {auto.unmet.join(", ")} is over {fmt(st.vdLimit, 2)} % even at the largest size: shorten it or feed it from the other end.
             </div>
           )}
           {auto.changes.some((r) => r.extrap) && (

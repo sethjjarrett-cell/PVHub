@@ -449,6 +449,12 @@ Deliberate engineering decisions, each stated in the UI's own text:
   only when pressed, so a size somebody chose is never moved behind their back. A hand-entered
   base rating is cleared when the size changes, because it belonged to the old size. A size past
   the IEC table is offered with its extrapolation stated.
+  The method cards check volt drop as well as current, so one size below the auto size reads
+  VOLT DROP or OVER rather than PASS; a card judging current alone made a volt-drop-set size
+  look arbitrary. On MV, a branch over its drop limit is raised by the lowest uniform floor that
+  fixes it, then each raised run is stepped back down while the branch still passes, so no run
+  is left larger than it needs to be. `.scratch`-style probes that step every run one size down
+  after applying are the check: each must fail.
 - **A table row is also a control.** Clicking a row of a reference table in the LV cable
   sizing, or a row of the standard's own page in the viewer, sets the input it is looked up on
   (temperature, soil, depth, circuits, size), so the reader can pick straight off the table.
