@@ -43,6 +43,9 @@ import {
 } from "./cableData.js";
 import { dcCableWorkbook, acCableWorkbook, mvCableWorkbook } from "./cableWorkbook.js";
 import { downloadXlsx } from "./xlsx.js";
+import { StandardViewer } from "./StandardViewer.jsx";
+import { baseRef, tempRef, groupRef, soilRef, depthRef, rRef, tableRows } from "./cableRefs.js";
+import { wantFromBracket } from "./standardFind.js";
 
 /* The download that hands the tab's calculation over as an Excel workbook to check by hand. */
 function WorkbookButton({ onClick, what }) {
@@ -888,6 +891,58 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3 }) {
   </>);
 }
 
+/* What the standard viewer is asked to find for one DC installation method: each table value
+ * the derating used, the row(s) it came from and how it was used. */
+const SPACING_HEAD = { touching: ["Nil", "touching"], dia: ["diameter"], s0125: ["0,125", "0.125"], s025: ["0,25", "0.25"], s05: ["0,5", "0.5"], s10: ["1,0", "1.0"] };
+function dcLookups(ev, row, install, st, r20) {
+  const { chain, plan } = ev;
+  const fmt3 = (v) => (v == null ? null : Number(v.toFixed(4)));
+  const statusOf = (br) => (br.manual ? "manual" : br.lo && br.hi && br.lo[0] !== br.hi[0] ? "interp" : "exact");
+  const howOf = (br, unit) => (br.manual ? `entered by hand, replacing the table's ${fmt3(br.auto)}`
+    : !br.lo ? "1 by definition"
+      : br.lo[0] === br.hi[0] ? `read straight off the row for ${br.lo[0]}${unit}${br.clamped ? " (the table's end; the input is beyond it)" : ""}`
+        : `interpolated between the rows for ${br.lo[0]}${unit} (${br.lo[1]}) and ${br.hi[0]}${unit} (${br.hi[1]})`);
+  const L = [];
+  const bref = baseRef("dc", install);
+  L.push({ id: "base", label: "Base rating", ref: bref, unit: "A", used: fmt3(chain.base),
+    status: chain.baseManual ? "manual" : chain.extrapolated ? "extrap" : "exact",
+    how: chain.baseManual ? `entered by hand, replacing the table's ${chain.baseAuto ?? "—"} A` : chain.extrapolated ? chain.extrapReason : `the ${row.size} mm² row`,
+    want: chain.extrapolated ? [] : [{ key: row.size, value: chain.baseManual ? chain.baseAuto : chain.base }], colHint: bref.colHint,
+    table: tableRows("dc", "base", install) });
+  const tref = tempRef(install);
+  L.push({ id: "temp", label: install === "air" ? "Air temperature factor" : "Ground temperature factor", ref: tref, used: fmt3(chain.fTemp.value),
+    status: statusOf(chain.fTemp), how: `${howOf(chain.fTemp, " °C")}, at ${install === "air" ? st.tAir : st.tGnd} °C`,
+    want: wantFromBracket(chain.fTemp), colHint: tref.colHint, table: tableRows("dc", "temp", install) });
+  if (plan.perTrench > 1) {
+    const gref = groupRef(install);
+    L.push({ id: "group", label: "Grouping factor", ref: gref, used: fmt3(chain.fGroup.value),
+      status: chain.fGroup.beyond ? "extrap" : statusOf(chain.fGroup), how: chain.fGroup.beyond ? `${plan.perTrench} circuits is past the last row tabulated` : `${howOf(chain.fGroup, " circuits")}, for ${plan.perTrench} circuits`,
+      want: wantFromBracket(chain.fGroup), colHint: install === "air" ? [] : (SPACING_HEAD[row.spacing] || []), table: tableRows("dc", "group", install, { spacing: row.spacing }) });
+  }
+  if (install !== "air") {
+    const sref = soilRef(install);
+    L.push({ id: "soil", label: "Soil factor", ref: sref, used: fmt3(chain.fSoil.value), status: statusOf(chain.fSoil),
+      how: `${howOf(chain.fSoil, " K·m/W")}, at ${st.soil} K·m/W`, want: wantFromBracket(chain.fSoil), colHint: [], table: tableRows("dc", "soil", install) });
+    L.push({ id: "depth", label: "Depth factor", ref: depthRef(), used: fmt3(chain.fDepth.value), status: statusOf(chain.fDepth),
+      how: `${howOf(chain.fDepth, " m")}, at ${st.depth} m`, want: wantFromBracket(chain.fDepth), table: null });
+  }
+  if (st.rMode !== "manual" && r20 != null) {
+    const rr = rRef("dc");
+    L.push({ id: "r20", label: "Conductor resistance at 20 °C", ref: rr, unit: "Ω/km", used: Number((r20 * 1000).toPrecision(4)), status: "exact",
+      how: `the ${st.vdSize} mm² row (volt drop size)`, want: [{ key: st.vdSize, value: Number((r20 * 1000).toPrecision(4)) }], colHint: rr.colHint, table: tableRows("dc", "r") });
+  }
+  return L;
+}
+function DcStandardCheck({ st, iDesign, r20 }) {
+  const [method, setMethod] = useState("duct");
+  const ev = evaluateRow(st.rows[method], method, st, DC_CCC, "dc", iDesign);
+  const lookups = dcLookups(ev, st.rows[method], method, st, r20);
+  return (<>
+    <Sel label="Installation method" value={method} onChange={setMethod} options={METHODS.map((m) => ({ value: m.value, label: m.label }))} />
+    <StandardViewer key={method} lookups={lookups} />
+  </>);
+}
+
 export function CableDcTab({ mod, elec, st, set, standalone = false }) {
   const isc = st.iscOv ?? mod.isc;
   const imp = st.impOv ?? mod.imp;
@@ -1047,6 +1102,16 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
           result={maxLen === null ? "—" : fmt(maxLen, 1)} unit="m"
           status={maxLen !== null && maxLen >= st.length ? "OK" : "Over limit"}
           why={`Headroom is ${maxLen === null ? "—" : fmt(maxLen - st.length, 1)} m. Negative means the run is too long for this size: upsize the cable, split the string closer to the combiner, or accept the loss deliberately.`} />
+      </Section>
+
+      <Section code="C7" title="Check each value against the standard">
+        <div className="readout" style={{ width: "100%" }}>
+          Every factor above was read from a table. Load your own copy of IEC 60364-5-52 (and
+          IEC 60228 for the resistance) and each one opens the page it came from, the row marked and
+          the value picked out: green when read straight off a row, amber on both rows when
+          interpolated between them, blue where a hand-entered value replaced the table's.
+        </div>
+        <DcStandardCheck st={st} iDesign={iDesign} r20={r20} />
       </Section>
     </Page>
   );

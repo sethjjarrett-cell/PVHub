@@ -611,6 +611,29 @@ corner, cannot pair rows that are not aligned, and leftovers are reported rather
 into a string of their own. Inverters are given strings greedily by which tray each string's axis
 meets first, which keeps cables short but does not balance inverters against each other.
 
+### G52. The standard viewer and the table citations have only met a synthetic PDF
+
+`src/standardFind.js` was tested on a synthetic PDF laid out like IEC 60364-5-52 (contents list,
+captions, decimal commas, repeated values on a row) and on hand-built text in
+`tests/standardFind.test.mjs`. It has not met a real copy, because none may be committed. Three
+things could differ on one: a table split across pages with its caption only on the first (the
+viewer looks at the next two pages for the rows); a PDF of the standard that is a scan with no
+text layer (nothing can be found, and it should say so); and the table numbers themselves.
+`src/cableRefs.js` carries the numbers `cableData.js` always cited, and two of them are worth
+confirming against a real copy: the aluminium buried ratings cited as B.52.4 D1/D2, and the duct
+grouping cited as B.52.19A. The viewer is the check: if a value is not on the row it expected,
+it says so.
+
+**Recommendation.** Open each DC lookup against a licensed copy once and correct
+`cableRefs.js` where the viewer reports a miss; then extend the viewer to the AC and MV tabs,
+which already cite from the same list.
+
+### G53. The workbooks are verified in LibreOffice, not in Excel itself
+
+Every workbook the four tabs write recalculates in LibreOffice to PVhub's figures on every check.
+The formulas use only functions both have (INT, ROUNDUP, MOD, MIN, MAX, INDEX, MATCH, SUMIF,
+COUNTIF, RADIANS, SQRT, LN), but Excel itself has not opened one in this repository.
+
 ### G51. The rooftop canvas is a light CAD, not a full one
 
 Snaps are endpoint, midpoint, grid and ortho along the building axes; there is no

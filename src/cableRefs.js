@@ -45,8 +45,8 @@ export const soilRef = (install) => ({ std: STD.lv, table: "B.52.16", find: ["B.
 export const depthRef = () => ({ std: null, table: null, find: [], column: "Depth of laying (0.8 m base), IEC 60287 derived, as used in the source workbook",
   what: "depth factor", note: "Not an IEC 60364-5-52 table: there is no page of that standard to show for it." });
 export const rRef = (kind) => kind === "dc"
-  ? { std: STD.r, table: "3", find: ["Table 3"], column: "Class 5 flexible copper, tinned (maximum resistance at 20 °C)", colHint: ["tinned"], what: "conductor resistance at 20 °C" }
-  : { std: STD.r, table: "2", find: ["Table 2"], column: "Class 2 stranded aluminium (maximum resistance at 20 °C)", colHint: ["Aluminium"], what: "conductor resistance at 20 °C" };
+  ? { std: STD.r, table: "3", find: ["3"], column: "Class 5 flexible copper, tinned (maximum resistance at 20 °C)", colHint: ["tinned"], what: "conductor resistance at 20 °C" }
+  : { std: STD.r, table: "2", find: ["2"], column: "Class 2 stranded aluminium (maximum resistance at 20 °C)", colHint: ["Aluminium"], what: "conductor resistance at 20 °C" };
 
 export const cite = (r) => (r.std ? `${r.std.name} Table ${r.table}, ${r.column}` : r.column);
 

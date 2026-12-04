@@ -12,6 +12,7 @@ two do not: how to work on the code without breaking it.
 
 ```
 src/App.jsx            the shell and most of the application — ~6,300 lines
+src/edition.js         which site this build is: PVhub (core) or PVhub Beta — see "Two editions"
 src/ui.jsx             shared atoms: palette C, formatters, Num/Sel/Section/Working/Page,
                        and Rows — the table-or-cards primitive the phone layout rests on
 src/cableData.js       IEC reference tables and the adiabatic k physics — data, no React
@@ -70,6 +71,14 @@ src/rooftopAudit.js    the audit, re-derived from the saved DXF alone
 src/rooftopDemo.js     the worked example the tab offers, and its tests' fixture (synthetic)
 src/RooftopCad.jsx     Rooftop CAD tab: 2D canvas, snaps, tools, panels, checks, export
 src/Rooftop3D.jsx      its 3D view; three.js is a dynamic import, so only this view pays for it
+src/xlsx.js            the .xlsx writer: named inputs, live formulas with cached values, check cells
+src/stringWorkbook.js  the String Sizing tab's calculation as a workbook to check by hand — no React
+src/cableWorkbook.js   the DC, AC and MV cable calculations as workbooks — no React
+src/cableRefs.js       which standard, table and column every cable value comes from: one list
+                       for the working, the workbooks and the standard viewer — no React
+src/standardFind.js    finds a table, a row and a value in a standard's PDF text — no React
+src/standardStore.js   the user's own copies of the standards, held in IndexedDB on their device
+src/StandardViewer.jsx the page of the standard each DC cable value came from, marked
 src/costing.js         the quote library, LCOE, NPV and IRR — no React, no prices in it
 src/CostingTool.jsx    Costing tab: quote library, ageing, escalation, LCOE, comparison
 src/bess.js            battery capacity chain and the 8,760-hour dispatch — no React
@@ -86,6 +95,8 @@ src/pdfText.js         pdf.js plumbing: worker setup and text extraction, shared
 src/main.jsx           mount + boot-overlay teardown
 src/pdfWorkerText.js   pdf.js worker, inlined as a string (1.3 MB, generated — never hand-edit)
 scripts/genPdfWorker.mjs regenerates the above from the installed pdfjs-dist
+scripts/build.mjs      builds both editions: PVhub into dist/, PVhub Beta into dist/beta/
+.env.beta              VITE_EDITION=beta, read by `vite --mode beta`
 index.html             Vite entry shell
 vite.config.js         base:"./" so the build works from a subpath on Pages
 .github/workflows/     builds and publishes to Pages on push to main
@@ -93,7 +104,28 @@ pvhub-how-it-works.md  engineering documentation
 GAPS.md                known gaps and risks
 ```
 
-Build: `npm install`, then `npm run dev` (hot reload) or `npm run build` (into `dist/`).
+Build: `npm install`, then `npm run dev` (hot reload, PVhub) or `npm run dev:beta` (PVhub Beta),
+or `npm run build`, which builds both: PVhub into `dist/` and PVhub Beta into `dist/beta/`.
+
+## Two editions
+
+One codebase builds two sites, chosen at build time by `src/edition.js`:
+
+- **PVhub** (the root of the Pages site): the refined tools only. The ground-mount preliminary
+  tool (module, inverter, frame, string sizing, paralleling, layout, DC/AC/MV cables, pitch and
+  yield, yield report, summary), string sizing on its own, and DC, AC and MV cable sizing on its
+  own. String sizing and the three cable tabs download their workings as Excel.
+- **PVhub Beta** (`beta/`): everything, as it always was, with a BETA mark: roof mount, rooftop
+  CAD, battery, costing, tracker, batch analyser, short circuit and the fault study, the guided
+  flow, the layout and yield workspaces.
+
+They are the same engines and the same state tree, so a fix to a calculation lands in both and
+a saved project opens in either (the refined edition opens it as ground mount and in its own
+workspaces). Do not fork a tool into an edition-specific copy; gate what is shown with
+`IS_BETA` instead. In the refined edition `WORKSPACES`, `GROUPS_GROUND` and `LANDING_GROUPS`
+are filtered, the mount choice is hidden, and the tabs it does not offer are not rendered at
+all. Each edition links to the other from the landing and the header. A tool moves from Beta
+to PVhub by being added to those three lists once it is ready, nothing else.
 
 ## The one thing to know before editing
 
@@ -154,7 +186,7 @@ Adding a workspace means adding it to a group as well, or it is unreachable.
 
 | Workspace | Tabs |
 |---|---|
-| `prelim` | the whole thing — then asks mount type and detail level |
+| `prelim` | the whole thing — then asks mount type and detail level (PVhub: ground only, detail level only) |
 | `layout` | `layout` alone; the generator already carries every input it needs |
 | `cable` | `cdc`, `cac`, `cmv`, `csc`, `cnet` |
 | `string` | `module`, `inverter`, `string`, `clip` |
@@ -175,8 +207,13 @@ is not on screen. The cable DC and AC tabs use it to swap the `Imported` link ta
 `Num` inputs writing to the *same* override state, so a project started standalone opens
 correctly in the preliminary tool.
 
+The refined PVhub has three of these: `prelim`, `string` and `cable` (whose tabs there are `cdc`,
+`cac`, `cmv`). PVhub Beta has them all.
+
 **Healthy baseline:** boot overlay clears, `pageerror` count is 0, and in the `prelim`
-workspace five tab groups render. The set depends on the mount type picked on the landing
+workspace five tab groups render. In PVhub (the root) they are Technologies (module, inverter,
+frame), Calculations (string, clip), Layout, Cables (cdc, cac, cmv) and Yield & Summary (shade,
+report, summary). In PVhub Beta (`beta/`): The set depends on the mount type picked on the landing
 screen:
 
 - **Ground** — `Technologies` (module, inverter, frame), `Calculations` (string, clip),
@@ -317,7 +354,23 @@ node tests/pvcaseRoof.test.mjs      # 61 assertions: a PVcase drawing read, modu
 node tests/rooftop.test.mjs         # 72 assertions: fill against bestFill, clearance and tray
                                     # rules, strings and cables, the BOM against the drawing, the
                                     # export's integrity, and the audit failing when it should
+node tests/standardFind.test.mjs    # 19 assertions: the table page found past the contents list,
+                                    # the row and the column, interpolations on both rows, and
+                                    # values that are not where expected reported, never boxed
+node tests/xlsx.test.mjs            # 17 assertions: the workbook package, defined names Excel
+                                    # accepts, cached formula values, and the string sizing
+                                    # workbook's rounding and MIN/MAX conventions in its formulas
 ```
+
+**The Excel workbooks are recalculated in LibreOffice by hand, not in the suite.** A workbook
+carries PVhub's figures as the formulas' cached values, so opening it in a viewer that does not
+recalculate proves nothing. LibreOffice must be told to recalculate on load: give it a profile
+whose `registrymodifications.xcu` sets `/org.openoffice.Office.Calc/Formula/Load/OOXMLRecalcMode`
+to 0, run `soffice -env:UserInstallation=file:///that/profile --headless --calc --convert-to xlsx
+--outdir out book.xlsx`, and read every Check cell of the result with openpyxl
+(`data_only=True`): every one must read OK, and no cell may hold an error value. A deliberately
+wrong formula reads DIFFERS that way, which is how the method itself was checked. Every workbook
+the four tabs write passed this, at their defaults and with inputs off the table rows.
 
 **The rooftop DXFs are checked against ezdxf by hand, not in the suite.** ezdxf is not a
 dependency. In a scratch virtualenv (`pip install ezdxf`), read each file the rooftop tests
@@ -1058,6 +1111,26 @@ Deliberate engineering decisions, each stated in the UI's own text:
   inherit the generator's mistakes.
 - **DWG is not written.** There is no free writer that runs in a browser. The tool writes DXF
   (AutoCAD 2018) and says to SAVEAS DWG in AutoCAD.
+- **A workbook is a second working, never a copy of the answer.** The Excel exports write every
+  input as a named blue cell and every step as a live formula over those names, beside the figure
+  PVhub showed and a check that the two agree. Built from the figures the tab has just computed,
+  so it cannot describe a different calculation from the one on screen, and recomputed by Excel,
+  so a disagreement shows the moment it is opened. A table value is an input cited to its standard,
+  table, column and row; an interpolation is the straight line between its two rows over the named
+  variable; a hand-entered value says what it replaced. Never write a result as a plain number
+  where a formula could produce it: a number is the claim, the formula is the check. Pure ASCII is
+  not required (a workbook is not read as Windows-1252), but no prices, ever.
+- **The standards are never shipped.** IEC standards are copyrighted and this site is public, so
+  no page, table image or full text of one goes into the repository or the bundle. The user loads
+  their own licensed PDF; `src/standardStore.js` keeps it in IndexedDB on their device and nothing
+  is uploaded. `src/standardFind.js` anchors on the table number, because page numbers move between
+  editions and national adoptions, skips the contents list, picks the column by its header where a
+  row repeats a value, and says plainly when the row or the value is not where it expected rather
+  than boxing something nearby. Green, amber and blue mean what they mean in the tables on screen.
+- **Every cable value is cited from one list.** `src/cableRefs.js` says which standard, table and
+  column each base rating, factor and resistance comes from, and the working, the workbooks and the
+  standard viewer all read it. The depth factors are IEC 60287 derived (as in the source workbook)
+  and are said not to be an IEC 60364-5-52 table, so there is no page to show for them.
 - **British English** (`optimisation`, `paralleling`, `metre`), `lang="en-GB"`. SI units.
 
 If you think one of these is wrong, raise it — they size real equipment.

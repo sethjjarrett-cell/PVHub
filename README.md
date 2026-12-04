@@ -22,6 +22,22 @@ Everything below is only needed if you want to change the code or host it online
 
 ---
 
+## Two sites, one codebase
+
+- **PVhub** — https://sethjjarrett-cell.github.io/PVHub/ — the refined tools: the ground-mount
+  preliminary design tool, string sizing, and DC, AC and MV cable sizing. String sizing and each
+  cable tab have **Download the workings (Excel)**: every input as a named cell, every step as a
+  live Excel formula beside PVhub's figure, and a check column that reads OK when Excel and PVhub
+  agree. The DC cable tab can also show **the page of the standard** each value came from, with
+  the row and value marked, once you load your own PDF of IEC 60364-5-52 (and IEC 60228). The
+  standards are copyrighted, so PVhub does not include them; your copy stays in your browser.
+- **PVhub Beta** — https://sethjjarrett-cell.github.io/PVHub/beta/ — everything, including the
+  tools still being proved: roof mount and Rooftop CAD, battery, costing, the tracker, the batch
+  analyser, short circuit and the fault study, the guided flow.
+
+A calculation fixed in one is fixed in both: they are built from the same source
+(`npm run build` makes both).
+
 ## The tools
 
 | Step | Tool | What it does |
