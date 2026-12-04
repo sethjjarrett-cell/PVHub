@@ -1528,6 +1528,41 @@ export function CableMvTab({ st, set, layout = null }) {
   const worstV = runs.length ? Math.max(...runs.map((r) => r.cumPct)) : 0;
   const totalLen = runs.reduce((a, r) => a + r.len, 0);
 
+  /* Auto size. Each run first takes the smallest size that carries its own cumulative current.
+     Then, on any branch whose drop at the far end is over the limit, the run losing the most
+     volts goes up one size, and again, until the branch is within it or nothing can grow. The
+     drop is what a branch is checked on, so that is where it is fixed, and the run doing the
+     most damage is the cheapest place to fix it. */
+  const auto = useMemo(() => {
+    const cos = Math.cos(th), sin = Math.sin(th);
+    let cum = 0, last = null;
+    const cums = st.runs.map((rn) => { if (rn.branch !== last) { cum = 0; last = rn.branch; } cum += rn.inv * iInv; return cum; });
+    const out = st.runs.map((rn, i) => {
+      const c = caps.find((x) => { const d = capFor(rn.install, x.size); return d !== null && d >= cums[i]; });
+      return c ? { size: c.size, by: "current", found: true } : { size: rn.size, by: null, found: false };
+    });
+    const dvOf = (i, sz) => {
+      const c = caps.find((x) => x.size === sz); if (!c) return 0;
+      return Math.sqrt(3) * cums[i] * (rAtTemp(c.r, st.tCond, "aluminium") * cos + c.x * sin) * st.runs[i].dist;
+    };
+    const groups = [];
+    st.runs.forEach((rn, i) => { if (!groups.length || st.runs[i - 1].branch !== rn.branch) groups.push([]); groups[groups.length - 1].push(i); });
+    const unmet = [];
+    for (const g of groups) {
+      for (let k = 0; k < 60; k++) {
+        const pct = st.kv > 0 ? (g.reduce((a, i) => a + dvOf(i, out[i].size), 0) / (st.kv * 1000)) * 100 : 0;
+        if (pct <= st.vdLimit) break;
+        const grow = g.filter((i) => caps.findIndex((c) => c.size === out[i].size) < caps.length - 1)
+          .sort((a, b) => dvOf(b, out[b].size) - dvOf(a, out[a].size))[0];
+        if (grow === undefined) { unmet.push(st.runs[g[0]].branch); break; }
+        out[grow] = { ...out[grow], size: caps[caps.findIndex((c) => c.size === out[grow].size) + 1].size, by: "volt drop" };
+      }
+    }
+    const rows = out.map((o, i) => ({ ...o, i, now: st.runs[i].size, extrap: !!caps.find((c) => c.size === o.size)?.extrap }));
+    return { rows, unmet, changes: rows.filter((r) => r.found && r.size !== r.now) };
+  }, [st.runs, iInv, caps, th, st.kv, st.tCond, st.vdLimit]);
+  const useAuto = () => set({ ...st, runs: st.runs.map((r, i) => (auto.rows[i].found ? { ...r, size: auto.rows[i].size } : r)) });
+
   /* Bill of materials by size. */
   const bom = useMemo(() => table.map((t) => {
     const rs = runs.filter((r) => r.size === t.size);
@@ -1669,6 +1704,49 @@ export function CableMvTab({ st, set, layout = null }) {
           IEC 60228 tabulates R at 20 °C. Set the conductor temperature to 20 to reproduce a
           spreadsheet that uses the table value directly; 90 °C is the XLPE limit and gives the
           worst-case drop at full load. The difference is 28 %, which is not a rounding error.
+        </div>
+        <div style={{ width: "100%", padding: "10px 12px", borderRadius: 6,
+          background: auto.changes.length ? "rgba(232,130,12,0.10)" : C.panel2,
+          border: `1px solid ${auto.changes.length ? C.accent : C.line}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <b style={{ font: "600 12px system-ui", color: C.text }}>Auto size</b>
+            {auto.changes.length
+              ? <button className="btn primary" style={{ padding: "4px 12px" }} onClick={useAuto}>
+                  Use the auto sizes ({auto.changes.length} run{auto.changes.length === 1 ? "" : "s"} change)</button>
+              : <span style={{ font: "11.5px system-ui", color: HL.used.text }}>✓ Every run is at its auto size</span>}
+          </div>
+          <div style={{ font: "11px/1.5 system-ui", color: C.muted, marginTop: 5 }}>
+            The smallest size for each run that carries the current building up along its branch, with
+            the derating in C2, raised where a branch&#39;s volt drop is over {fmt(st.vdLimit, 1)} % (the run
+            losing the most volts first). Installation and routes stay as entered.
+          </div>
+          {auto.changes.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
+              {auto.changes.map((r) => (
+                <span key={r.i} style={{ font: "11px var(--mono)", padding: "3px 8px", borderRadius: 4,
+                  background: C.panel, border: `1px solid ${C.line}`, color: r.extrap ? HL.extrap.text : C.text }}>
+                  {st.runs[r.i].from}→{st.runs[r.i].to}: {r.now} → <b>{r.size}</b> mm²
+                  <span style={{ color: C.muted, fontFamily: "system-ui" }}> {r.by === "volt drop" ? "volt drop" : "current"}{r.extrap ? ", extrapolated" : ""}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          {auto.rows.some((r) => !r.found) && (
+            <div className="warn" style={{ width: "100%", marginTop: 7 }}>
+              ⚠ No size carries {auto.rows.filter((r) => !r.found).map((r) => `${st.runs[r.i].from}→${st.runs[r.i].to}`).join(", ")}:
+              split the load onto a second circuit or widen the spacing.
+            </div>
+          )}
+          {auto.unmet.length > 0 && (
+            <div className="warn" style={{ width: "100%", marginTop: 7 }}>
+              ⚠ Branch {auto.unmet.join(", ")} is over {fmt(st.vdLimit, 1)} % even at the largest size: shorten it or feed it from the other end.
+            </div>
+          )}
+          {auto.changes.some((r) => r.extrap) && (
+            <div style={{ font: "10.5px system-ui", color: HL.extrap.text, marginTop: 6 }}>
+              Sizes marked extrapolated are past IEC 60502-2&#39;s table; get the maker&#39;s rating before relying on them.
+            </div>
+          )}
         </div>
         <Scroll min={1080}>
           <table style={{ borderCollapse: "collapse", width: "100%" }}>
