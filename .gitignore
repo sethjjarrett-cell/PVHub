@@ -11,3 +11,4 @@ tools/dxf-reference/*.csv
 tools/dxf-reference/strings.json
 __pycache__/
 *.pyc
+dist-tools

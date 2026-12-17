@@ -12,7 +12,7 @@ two do not: how to work on the code without breaking it.
 
 ```
 src/App.jsx            the shell and most of the application — ~6,300 lines
-src/edition.js         which site this build is: PVhub (core) or PVhub Beta — see "Two editions"
+src/edition.js         which site this build is: PVhub, PVhub Beta or PV Design Tools — see "Editions"
 src/ui.jsx             shared atoms: palette C, formatters, Num/Sel/Section/Working/Page,
                        and Rows — the table-or-cards primitive the phone layout rests on
 src/cableData.js       IEC reference tables and the adiabatic k physics — data, no React
@@ -98,6 +98,9 @@ src/pdfWorkerText.js   pdf.js worker, inlined as a string (1.3 MB, generated —
 scripts/genPdfWorker.mjs regenerates the above from the installed pdfjs-dist
 scripts/build.mjs      builds both editions: PVhub into dist/, PVhub Beta into dist/beta/
 .env.beta              VITE_EDITION=beta, read by `vite --mode beta`
+.env.tools             VITE_EDITION=tools, read by `vite --mode tools`
+scripts/lightTheme.mjs PV Design Tools' light theme and name, applied as the source compiles
+sites/pv-design-tools/ the workflow and README for PV Design Tools' own repository
 index.html             Vite entry shell
 vite.config.js         base:"./" so the build works from a subpath on Pages
 .github/workflows/     builds and publishes to Pages on push to main
@@ -107,10 +110,11 @@ GAPS.md                known gaps and risks
 
 Build: `npm install`, then `npm run dev` (hot reload, PVhub) or `npm run dev:beta` (PVhub Beta),
 or `npm run build`, which builds both: PVhub into `dist/` and PVhub Beta into `dist/beta/`.
+`npm run build:tools` builds PV Design Tools into `dist-tools/` (`npm run dev:tools` to work on it).
 
-## Two editions
+## Editions
 
-One codebase builds two sites, chosen at build time by `src/edition.js`:
+One codebase builds three sites, chosen at build time by `src/edition.js`:
 
 - **PVhub** (the root of the Pages site): the refined tools only. The ground-mount preliminary
   tool (module, inverter, frame, string sizing, paralleling, layout, DC/AC/MV cables, pitch and
@@ -119,6 +123,18 @@ One codebase builds two sites, chosen at build time by `src/edition.js`:
 - **PVhub Beta** (`beta/`): everything, as it always was, with a BETA mark: roof mount, rooftop
   CAD, battery, costing, tracker, batch analyser, short circuit and the fault study, the guided
   flow, the layout and yield workspaces.
+
+- **PV Design Tools** (its own repository, `sites/pv-design-tools/` here): the same refined set as
+  PVhub under a plain name, a light CAD-style theme and a plain wordmark, with no link to either
+  PVhub site. Its repository holds only a workflow that checks out this one, runs
+  `npm run build:tools` and publishes `dist-tools/` to its own Pages, nightly and on demand.
+  Everything gated on `!IS_BETA` applies to it as to PVhub; `IS_TOOLS` gates only the name, the
+  wordmark and the links. The light palette is `LIGHT` in `src/ui.jsx`; colours written straight
+  into a component are mapped by `scripts/lightTheme.mjs` as the source compiles, and the same
+  plugin renames "PVhub" in the text and file names. **A new colour literal in a component is
+  invisible to that map until it is added to it**, and white chrome text should be `C.strong`,
+  not `#fff`, because `#fff` is deliberately left alone (it is also marker outlines and button
+  text). Check a new screen in `npm run dev:tools` as well as the dark site.
 
 They are the same engines and the same state tree, so a fix to a calculation lands in both and
 a saved project opens in either (the refined edition opens it as ground mount and in its own

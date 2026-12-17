@@ -7,6 +7,7 @@
    here knows anything about PV — it is presentation only.
    ===================================================================== */
 import React, { useState, useEffect, useContext, createContext } from "react";
+import { THEME } from "./edition.js";
 
 const fmt = (v, dp = 2) =>
   Number(v).toLocaleString("en-GB", { maximumFractionDigits: dp, minimumFractionDigits: 0 });
@@ -21,15 +22,27 @@ const fmtArea = (m2) =>
 const areaUnit = (m2) => (m2 >= 1e6 ? "km²" : "m²");
 const areaVal = (m2) => (m2 >= 1e6 ? fmt(m2 / 1e6, 3) : fmt(m2, 0));
 
-/* ---------------- palette ---------------- */
-const C = {
+/* ---------------- palette ----------------
+   Dark for PVhub and PVhub Beta. Light, CAD-style, for PV Design Tools (see src/edition.js);
+   colours written straight into components are mapped for that edition at build time by
+   scripts/lightTheme.mjs, so this file and that map are the two places a colour changes. */
+const DARK = {
   chrome: "#14171c", panel: "#1c2128", panel2: "#22272f", line: "#2c333d",
-  text: "#dde3ea", muted: "#8b95a3", accent: "#e8820c",
+  text: "#dde3ea", muted: "#8b95a3", accent: "#e8820c", strong: "#fff",
   paper: "#1b1e24", grid: "#22262e", gridMajor: "#2c313b",
   boundary: "#e8820c", frame: "#8b95a3", moduleRed: "#d4564f",
   inverter: "#3fb457", transformer: "#3d95ea", ac: "#d8dade", warn: "#e0a63a",
   navy: "#31435f", navyLight: "#9fb4d8", steel: "#7d838c", soil: "#33362e", soilLine: "#5d6355",
 };
+const LIGHT = {
+  chrome: "#eef1f4", panel: "#ffffff", panel2: "#f2f4f7", line: "#cdd3db",
+  text: "#1c2530", muted: "#5b6674", accent: "#1f6fb2", strong: "#0f1720",
+  paper: "#ffffff", grid: "#eef1f4", gridMajor: "#dde2e8",
+  boundary: "#1f6fb2", frame: "#6b7684", moduleRed: "#cf4b44",
+  inverter: "#2e9a4b", transformer: "#2a73c9", ac: "#4a5462", warn: "#a76a06",
+  navy: "#31435f", navyLight: "#9fb4d8", steel: "#7d838c", soil: "#ddd6c3", soilLine: "#9a9278",
+};
+const C = THEME === "light" ? LIGHT : DARK;
 
 /* ---------------- small UI atoms ---------------- */
 function Num({ label, unit, value, onChange, step = 0.01, min, max, width }) {

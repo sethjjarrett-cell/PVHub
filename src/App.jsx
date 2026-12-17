@@ -26,7 +26,7 @@ import { defaultNetwork } from "./faultNetwork.js";
 import { BessTab } from "./BessTool.jsx";
 import { RoofDesignerTab, ROOF_PLANE_DEFAULT } from "./RoofDesigner.jsx";
 import { RooftopCadTab, ROOFTOP_DEFAULT } from "./RooftopCad.jsx";
-import { IS_BETA, EDITION_NAME, OTHER_EDITION } from "./edition.js";
+import { IS_BETA, IS_TOOLS, EDITION_NAME, OTHER_EDITION } from "./edition.js";
 import { stringWorkbook } from "./stringWorkbook.js";
 import { downloadXlsx } from "./xlsx.js";
 import { CostingTab, COSTING_DEFAULT } from "./CostingTool.jsx";
@@ -2705,6 +2705,23 @@ function SiteCanvas({
    App
    ===================================================================== */
 /* One step of the layout's quick start: a number, a title, and a tick once it is done. */
+/* The detail level's name on its button. PV Design Tools says "Basic" where PVhub says "Stupid". */
+const MODE_LABEL = { stupid: IS_TOOLS ? "Basic" : "Stupid", simple: "Simple", engineer: "Engineer" };
+
+/* PV Design Tools' plain wordmark: no badge, the accent only on the mark beside it. */
+function Wordmark({ size = 19 }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: size * 0.45, userSelect: "none" }}>
+      <svg width={size * 1.05} height={size * 1.05} viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="1" y="1" width="18" height="18" rx="2.5" fill={C.accent} />
+        <path d="M4 14 L9 9 L12 12 L16 6" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinejoin="round" />
+      </svg>
+      <span style={{ font: `700 ${size}px system-ui`, color: C.strong, letterSpacing: "-0.3px" }}>PV Design
+        <span style={{ fontWeight: 400, color: C.muted, marginLeft: size * 0.3 }}>Tools</span></span>
+    </span>
+  );
+}
+
 function QsStep({ n, title, done, children }) {
   return (
     <div style={{ padding: "11px 16px", borderBottom: `1px solid ${C.line}` }}>
@@ -8133,7 +8150,7 @@ export default function App() {
     landOn(g, w.id === "prelim" ? (mount === "roof" ? "roof" : "layout") : null);
   };
   const MODES = [
-    ["stupid", "Stupid", "Draw a site, type an AC target, read the verdict and cost. Everything else is a sensible default. For anyone."],
+    ["stupid", MODE_LABEL.stupid, "Draw a site, type an AC target, read the verdict and cost. Everything else is a sensible default. For anyone."],
     ["simple", "Simple", "The full workflow with only the essential inputs showing. For engineers working from datasheets."],
     ["engineer", "Engineer", "Every parameter, every derivation, every knob. For preliminary design proper."],
   ];
@@ -8147,9 +8164,10 @@ export default function App() {
       display: "flex", flexDirection: "column", alignItems: "center",
       justifyContent: "flex-start", gap: 22, padding: "clamp(22px, 6vh, 64px) 20px 20px" }}>
       <div style={{ display: "flex", alignItems: "baseline", userSelect: "none" }}>
+        {IS_TOOLS ? <Wordmark size={32} /> : <>
         <span style={{ font: "800 34px system-ui", color: "#fff", letterSpacing: "-1px" }}>PV</span>
         <span style={{ font: "800 34px system-ui", color: "#000", background: "#f90",
-          borderRadius: 8, padding: "0 10px", marginLeft: 3 }}>hub</span>
+          borderRadius: 8, padding: "0 10px", marginLeft: 3 }}>hub</span></>}
         {IS_BETA && <span style={{ font: "700 13px system-ui", color: "#e8820c", border: "1px solid #e8820c",
           borderRadius: 5, padding: "1px 7px", marginLeft: 10, letterSpacing: "0.08em", alignSelf: "center" }}>BETA</span>}
       </div>
@@ -8284,10 +8302,10 @@ export default function App() {
           engines with only their own inputs on screen, so you do not have to walk all of it to size
           one cable.
         </div>
-        <a href={OTHER_EDITION.href} style={{ font: "11.5px system-ui", color: "#e8820c", textDecoration: "none" }}>
+        {OTHER_EDITION && <a href={OTHER_EDITION.href} style={{ font: "11.5px system-ui", color: "#e8820c", textDecoration: "none" }}>
           {IS_BETA ? `← back to ${OTHER_EDITION.name}, ${OTHER_EDITION.blurb}`
             : `${OTHER_EDITION.name}: ${OTHER_EDITION.blurb} →`}
-        </a>
+        </a>}
       </>) : (<>
         {IS_BETA && <>
         <div style={{ font: "13px system-ui", color: "#8b95a3" }}>What are you designing?</div>
@@ -8335,7 +8353,7 @@ export default function App() {
       font: 600 14px system-ui, sans-serif; letter-spacing: 0.02em; cursor: pointer;
       border-bottom: 3px solid transparent; white-space: nowrap; height: 100%; }
     .pvhub-tab:hover { color: #dde3ea; }
-    .pvhub-tab.on { color: #fff; border-bottom-color: #e8820c; }
+    .pvhub-tab.on { color: ${C.strong}; border-bottom-color: #e8820c; }
     .pvhub-sub { display: flex; align-items: center; gap: 6px; height: 40px;
       padding: 0 14px; background: #14171c; border-bottom: 1px solid #22272f; flex-shrink: 0; }
     .pvhub-subtab { background: #1c2128; border: 1px solid #2c313b; color: #9aa4af;
@@ -8410,7 +8428,7 @@ export default function App() {
          job; give it something to hit without changing how it looks. */
       button { touch-action: manipulation; }
     }
-    .pvhub-tab.on { color: #fff; border-bottom-color: ${C.accent}; }
+    .pvhub-tab.on { color: ${C.strong}; border-bottom-color: ${C.accent}; }
     .wk { background: ${C.panel}; border: 1px solid ${C.line}; border-radius: 6px;
       padding: 12px 14px; margin-bottom: 10px; }
     .wk-head { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }
@@ -8502,9 +8520,10 @@ export default function App() {
         background: "#0d0f12", borderBottom: `1px solid ${C.line}`, height: 60, flexShrink: 0,
       }} className="pv-head">
         <div style={{ display: "flex", alignItems: "baseline", userSelect: "none", flexShrink: 0 }}>
+          {IS_TOOLS ? <Wordmark size={phone ? 15 : 19} /> : <>
           <span style={{ font: "800 23px system-ui", color: "#fff", letterSpacing: "-0.5px" }}>PV</span>
           <span style={{ font: "800 23px system-ui", color: "#000", background: "#f90",
-            borderRadius: 6, padding: "0 7px", marginLeft: 2 }}>hub</span>
+            borderRadius: 6, padding: "0 7px", marginLeft: 2 }}>hub</span></>}
           {IS_BETA && <span title="PVhub Beta: every tool, including the ones still being proved"
             style={{ font: "700 10.5px system-ui", color: "#e8820c", border: "1px solid #e8820c",
             borderRadius: 4, padding: "0 5px", marginLeft: 7, letterSpacing: "0.08em", alignSelf: "center" }}>BETA</span>}
@@ -8524,9 +8543,9 @@ export default function App() {
             onClick={() => setMenuOpen((o) => !o)}>{menuOpen ? "✕" : "⋯"}</button>
         ) : (
           <>
-            <a href={OTHER_EDITION.href} title={`${OTHER_EDITION.name}: ${OTHER_EDITION.blurb}`}
+            {OTHER_EDITION && <a href={OTHER_EDITION.href} title={`${OTHER_EDITION.name}: ${OTHER_EDITION.blurb}`}
               style={{ font: "600 11.5px system-ui", color: "#8b95a3", textDecoration: "none", marginRight: 10, flexShrink: 0 }}>
-              {OTHER_EDITION.name}</a>
+              {OTHER_EDITION.name}</a>}
             <div style={{ display: "flex", gap: 4, flexShrink: 0, marginRight: 8 }}>
               <button className="btn" onClick={saveProject}>Save project</button>
               <label className="btn" style={{ cursor: "pointer" }}>Open
@@ -8553,7 +8572,7 @@ export default function App() {
                 {["stupid", "simple", "engineer"].map((m) => (
                   <button key={m} className="btn" style={uiMode === m
                     ? { background: C.accent, borderColor: C.accent, color: "#181206", fontWeight: 600 } : {}}
-                    onClick={() => { setUiMode(m); if (m === "stupid") setTool(mount === "roof" ? "roof" : "layout"); }}>{m === "stupid" ? "Stupid" : m === "simple" ? "Simple" : "Engineer"}</button>
+                    onClick={() => { setUiMode(m); if (m === "stupid") setTool(mount === "roof" ? "roof" : "layout"); }}>{MODE_LABEL[m]}</button>
                 ))}
               </div>
             </>)}
@@ -8582,12 +8601,12 @@ export default function App() {
             <button key={m} className="btn" style={uiMode === m
               ? { background: C.accent, borderColor: C.accent, color: "#181206", fontWeight: 600 } : {}}
               onClick={() => { setUiMode(m); if (m === "stupid") setTool(mount === "roof" ? "roof" : "layout"); setMenuOpen(false); }}>
-              {m === "stupid" ? "Stupid" : m === "simple" ? "Simple" : "Engineer"}
+              {MODE_LABEL[m]}
             </button>
           ))}
           <div style={{ flexBasis: "100%" }} />
           <button className="btn" onClick={() => { saveProject(); setMenuOpen(false); }}>Save project</button>
-          <a className="btn" href={OTHER_EDITION.href} style={{ textDecoration: "none" }}>{OTHER_EDITION.name}</a>
+          {OTHER_EDITION && <a className="btn" href={OTHER_EDITION.href} style={{ textDecoration: "none" }}>{OTHER_EDITION.name}</a>}
           <label className="btn" style={{ cursor: "pointer" }}>Open project
             <input type="file" accept=".json" style={{ display: "none" }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) loadProject(f); e.target.value = ""; setMenuOpen(false); }} />

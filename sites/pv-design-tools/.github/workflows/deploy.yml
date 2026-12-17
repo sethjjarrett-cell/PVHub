@@ -1,0 +1,53 @@
+# Builds PV Design Tools from the PVHub source and publishes it to this repository's Pages.
+#
+# This repository holds no source of its own. The tools are one codebase (sethjjarrett-cell/PVHub);
+# `vite build --mode tools` gives them this name and the light theme (see src/edition.js there).
+#
+# One-time setup: Settings -> Pages -> Source = "GitHub Actions".
+#
+# It rebuilds every night, on any push here, and on demand (Actions -> Deploy -> Run workflow), so
+# a fix made in PVHub reaches this site by the next morning without a token linking the two.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: sethjjarrett-cell/PVHub
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run build:tools
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist-tools
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

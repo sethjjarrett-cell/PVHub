@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "gen:pdf-worker": "node scripts/genPdfWorker.mjs",
     "build:core": "vite build",
-    "dev:beta": "vite --mode beta"
+    "dev:beta": "vite --mode beta",
+    "build:tools": "vite build --mode tools --outDir dist-tools --emptyOutDir",
+    "dev:tools": "vite --mode tools"
   },
   "dependencies": {
     "d3-geo": "^3.1.2",
