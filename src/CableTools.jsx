@@ -359,15 +359,109 @@ function AutoField({ label, auto, value, onChange, dp = 3, unit = "", hint, disa
 }
 
 /* One input, asked as a question, with a line on how to choose it. */
-function Ask({ hint, children }) {
+function Ask({ hint, children, off }) {
   return (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "4px 14px", width: "100%",
-      padding: "2px 0 8px", borderBottom: `1px solid ${C.line}` }}>
+      padding: "2px 0 8px", borderBottom: `1px solid ${C.line}`, opacity: off ? 0.6 : 1 }}>
       <div style={{ flex: "0 1 230px", minWidth: 170 }}>{children}</div>
-      <div style={{ flex: "1 1 280px", font: "11px/1.5 system-ui", color: C.muted, paddingBottom: 3 }}>{hint}</div>
+      <div style={{ flex: "1 1 280px", font: "11px/1.5 system-ui", color: C.muted, paddingBottom: 3 }}>
+        {off && <><i>{off}</i> </>}{hint}</div>
     </div>
   );
 }
+
+/* ---------------------------------------------------------------
+   Picking the installation method.
+
+   One card per method, each with a cross-section, so the choice is
+   made by recognising the installation rather than decoding "D1".
+   The pick decides which card is yours, which tables are shown and
+   which size the volt drop is worked on; the other methods stay on
+   screen as a comparison, because what moving the cable would buy is
+   often the question that comes next.
+   --------------------------------------------------------------- */
+function InstallSketch({ kind }) {
+  const cable = (cx, cy, r = 3.2) => <circle cx={cx} cy={cy} r={r} fill={C.steel} stroke={C.text} strokeWidth="0.8" />;
+  return (
+    <svg viewBox="0 0 120 62" width="120" height="62" aria-hidden="true" style={{ flexShrink: 0 }}>
+      {kind === "air" ? (<>
+        {/* a ladder tray on a post, in free air */}
+        <line x1="60" y1="30" x2="60" y2="60" stroke={C.muted} strokeWidth="2" />
+        <line x1="22" y1="30" x2="98" y2="30" stroke={C.muted} strokeWidth="2.2" />
+        <line x1="22" y1="24" x2="22" y2="30" stroke={C.muted} strokeWidth="1.6" />
+        <line x1="98" y1="24" x2="98" y2="30" stroke={C.muted} strokeWidth="1.6" />
+        {[34, 44, 54, 66, 76, 86].map((x) => cable(x, 26.2))}
+        <text x="60" y="12" textAnchor="middle" fill={C.muted} style={{ font: "8px system-ui" }}>air all round</text>
+      </>) : (<>
+        <rect x="0" y="16" width="120" height="46" fill={C.soil} />
+        <line x1="0" y1="16" x2="120" y2="16" stroke={C.soilLine} strokeWidth="1.4" />
+        {/* the trench, backfilled */}
+        <path d="M34 16 L38 60 L82 60 L86 16" fill="none" stroke={C.soilLine} strokeWidth="1" strokeDasharray="3 2" />
+        <text x="6" y="11" fill={C.muted} style={{ font: "8px system-ui" }}>ground</text>
+        {kind === "duct" ? (<>
+          {[50, 70].map((x) => (
+            <g key={x}>
+              <circle cx={x} cy="46" r="8" fill={C.paper} stroke={C.warn} strokeWidth="1.6" />
+              {cable(x - 2.6, 48, 2.4)}{cable(x + 2.6, 48, 2.4)}
+            </g>
+          ))}
+        </>) : (<>
+          <rect x="39" y="42" width="42" height="17" fill={C.gridMajor} opacity="0.9" />
+          <line x1="40" y1="30" x2="80" y2="30" stroke={C.warn} strokeWidth="1.4" strokeDasharray="4 2" />
+          {[48, 56, 64, 72].map((x) => cable(x, 50))}
+        </>)}
+      </>)}
+    </svg>
+  );
+}
+
+function InstallPicker({ options, value, onChange, note }) {
+  return (
+    <div style={{ width: "100%" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+        {options.map((o) => {
+          const on = value === o.value;
+          return (
+            <button key={o.value} type="button" onClick={() => onChange(o.value)} aria-pressed={on}
+              style={{ textAlign: "left", cursor: "pointer", borderRadius: 8, padding: "10px 12px",
+                background: on ? C.panel2 : C.panel, color: C.text,
+                border: `${on ? 2 : 1}px solid ${on ? C.accent : C.line}`,
+                display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ width: 14, height: 14, borderRadius: "50%", flexShrink: 0,
+                  border: `2px solid ${on ? C.accent : C.muted}`,
+                  background: on ? C.accent : "transparent", boxShadow: on ? `inset 0 0 0 2px ${C.panel2}` : "none" }} />
+                <b style={{ font: "600 13px system-ui" }}>{o.label}</b>
+              </span>
+              <InstallSketch kind={o.value} />
+              <span style={{ font: "11.5px/1.45 system-ui", color: C.text }}>{o.blurb}</span>
+              <span style={{ font: "10.5px/1.45 system-ui", color: C.muted }}>{o.when}</span>
+              <span style={{ font: "10.5px var(--mono)", color: C.muted }}>{o.ref}</span>
+            </button>
+          );
+        })}
+      </div>
+      {note && <div style={{ font: "11px/1.5 system-ui", color: C.muted, marginTop: 8 }}>{note}</div>}
+    </div>
+  );
+}
+
+/* What each method is, in a line a site engineer would recognise. */
+const LV_METHOD_INFO = (kind) => [
+  { value: "air", label: "In air, on a tray",
+    blurb: "Laid on a cable tray or ladder, or clipped to the structure, with air round it.",
+    when: "Usually string cable along the rows, and anything run above ground.",
+    ref: kind === "dc" ? "IEC 60364-5-52 Method E" : "IEC 60364-5-52 Method F, trefoil" },
+  { value: "duct", label: "Buried in a duct",
+    blurb: "Pulled through a plastic duct laid in a trench and backfilled.",
+    when: "Protected and replaceable without digging; the air in the duct costs some rating.",
+    ref: "IEC 60364-5-52 Method D1" },
+  { value: "ground", label: "Buried directly",
+    blurb: "Laid straight in the trench on sand, with warning tape above, and backfilled.",
+    when: "The best rating of the buried options, but no protection and a dig to replace.",
+    ref: "IEC 60364-5-52 Method D2" },
+];
+
 
 const METHODS = [
   { value: "air", label: "In air / tray" },
@@ -444,7 +538,7 @@ function smallestForVd(sizes, pctFor, limit) {
    printing them. Each card carries its own size, its own arithmetic and
    its own verdict, so the three can be compared by eye.
    ===================================================================== */
-function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggle, vdMin }) {
+function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggle, vdMin, mine }) {
   const focus = method.value;
   const row = st.rows[focus];
   const buried = focus !== "air";
@@ -480,12 +574,14 @@ function MethodCard({ method, kind, table, st, set, designCurrent, open, onToggl
   const edge = chain.derated === null ? "#d67070" : pass ? HL.used.line : "#d67070";
 
   return (
-    <div style={{ width: "100%", border: `1px solid ${edge}`, borderRadius: 7,
+    <div style={{ width: "100%", border: `${mine ? 2 : 1}px solid ${edge}`, borderRadius: 7,
       background: C.panel, marginBottom: 10, overflow: "hidden" }}>
 
       {/* Header: the answer, before any of the working. */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
         padding: "9px 12px", background: pass ? HL.used.bg : "rgba(214,112,112,0.10)" }}>
+        {mine && <span style={{ font: "700 10px system-ui", letterSpacing: "0.07em", color: C.accent,
+          border: `1px solid ${C.accent}`, borderRadius: 3, padding: "1px 6px" }}>YOUR METHOD</span>}
         <b style={{ font: "600 13px system-ui", color: C.text, minWidth: 108 }}>{method.label}</b>
         <select value={String(row.size)} onChange={(e) => upd({ size: Number(e.target.value) })}
           style={{ background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 4,
@@ -807,9 +903,15 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3, vdMin = 
   /* Which cards are expanded. All three are on screen either way; this
      only controls whether the arithmetic under each is unfolded. The
      first view is the three answers, which is what a first glance wants. */
-  const [openCards, setOpenCards] = useState({ air: false, duct: true, ground: false });
+  const chosen = st.method || "duct";
+  const [openCards, setOpenCards] = useState({ air: false, duct: false, ground: false, [chosen]: true });
   const toggle = (k) => setOpenCards((o) => ({ ...o, [k]: !o[k] }));
-  const [refMethod, setRefMethod] = useState("duct");
+  const [refMethod, setRefMethod] = useState(chosen);
+  /* A new pick opens its card and brings its tables up. */
+  useEffect(() => { setRefMethod(chosen); setOpenCards((o) => ({ ...o, [chosen]: true })); }, [chosen]);
+  /* The volt drop is worked on the size of the cable that will be laid, so it moves with the pick. */
+  const choose = (m) => set({ ...st, method: m, ...(vdMin ? { vdSize: st.rows[m].size } : {}) });
+  const ordered = [METHODS.find((m) => m.value === chosen), ...METHODS.filter((m) => m.value !== chosen)];
 
   const evs = Object.fromEntries(METHODS.map((m) =>
     [m.value, evaluateRow(st.rows[m.value], m.value, st, table, kind, designCurrent)]));
@@ -825,7 +927,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3, vdMin = 
       const ov = { ...(rows[m.value].ov || {}) }; delete ov.base;
       rows[m.value] = { ...rows[m.value], size: a.size, ov };
     }
-    const vd = autos[refMethod]?.found ? autos[refMethod].size : st.vdSize;
+    const vd = autos[chosen]?.found ? autos[chosen].size : st.vdSize;
     set({ ...st, rows, ...(vdMin ? { vdSize: vd } : {}) });
   };
   const focus = refMethod;
@@ -856,28 +958,39 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3, vdMin = 
   const pages = kind === "dc" ? Object.fromEntries(dcLookups(evs[focus], row, focus, st).map((l) => [l.id, { ...l, keys: keysOf[l.id] || [] }])) : null;
   const pageOf = (id) => pages?.[id] ? <StandardPage key={`${id}-${focus}`} lookup={pages[id]} onPick={pick[id] ? (k) => pick[id](k) : null} /> : null;
 
+  const offAir = chosen !== "air" ? "Only for the tray comparison." : null;
+  const offBuried = chosen === "air" ? "Only for the buried comparisons." : null;
+
   return (<>
-    <Section code={code(0)} title="Where the cable runs">
+    <Section code={code(0)} title="How the cable is installed">
+      <InstallPicker options={LV_METHOD_INFO(kind)} value={chosen} onChange={choose}
+        note={<>Pick the one you are building. Its card comes first below and its tables are the ones
+          shown{vdMin ? ", and the volt drop is worked on its size" : ""}. The other two stay on screen
+          for comparison. If the run changes method along the way, size it on the worst stretch, which is
+          usually the buried one with the most circuits.</>} />
+    </Section>
+
+    <Section code={code(1)} title="Where the cable runs">
       <div style={{ width: "100%", font: "11px/1.5 system-ui", color: C.muted }}>
         Air temperature sets the tray rating; the other three set the buried ones.
       </div>
-      <Ask hint={<><b>The air around the cable, not the conductor</b>: the cable&#39;s own heating is
+      <Ask off={offAir} hint={<><b>The air around the cable, not the conductor</b>: the cable&#39;s own heating is
         already in the table. Use the summer maximum where it runs; in full sun or under the modules
         it is hotter than a shade reading. Table base 30 °C.</>}>
         <Num width="100%" label="Air temperature (tray)" unit="°C" value={st.tAir} step={1}
           onChange={(v) => set({ ...st, tAir: v })} />
       </Ask>
-      <Ask hint={<><b>The soil at the burial depth, not the air above it</b>, in the warmest month.
+      <Ask off={offBuried} hint={<><b>The soil at the burial depth, not the air above it</b>, in the warmest month.
         Table base 20 °C.</>}>
         <Num width="100%" label="Ground temperature (buried)" unit="°C" value={st.tGnd} step={1}
           onChange={(v) => set({ ...st, tGnd: v })} />
       </Ask>
-      <Ask hint={<><b>How easily the soil carries heat away; lower is better.</b> 2.5 K·m/W is the
+      <Ask off={offBuried} hint={<><b>How easily the soil carries heat away; lower is better.</b> 2.5 K·m/W is the
         table&#39;s base and a cautious figure. A thermal survey gives the real one.</>}>
         <Num width="100%" label="Soil thermal resistivity (buried)" unit="K·m/W" value={st.soil} step={0.1}
           onChange={(v) => set({ ...st, soil: v })} />
       </Ask>
-      <Ask hint={<><b>Surface to the centre of the cable or duct.</b> The ratings assume 0.8 m; deeper
+      <Ask off={offBuried} hint={<><b>Surface to the centre of the cable or duct.</b> The ratings assume 0.8 m; deeper
         costs a little capacity.</>}>
         <Num width="100%" label="Burial depth (buried)" unit="m" value={st.depth} step={0.05}
           onChange={(v) => set({ ...st, depth: v })} />
@@ -973,14 +1086,18 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3, vdMin = 
       </>)}
     </Section>
 
-    <Section code={code(1)} title="All three installation methods">
+    <Section code={code(2)} title="Your method, and the other two for comparison">
       <div style={{ width: "100%" }}>
         <AutoSizePanel autos={autos} st={st} onUse={useAutos} vdMin={vdMin} kind={kind} />
-        {METHODS.map((m) => (
-          <MethodCard key={m.value} method={m} kind={kind} table={table} st={st} set={set}
-            designCurrent={designCurrent} open={!!openCards[m.value]}
+        {ordered.map((m, i) => (<React.Fragment key={m.value}>
+          {i === 1 && (
+            <div style={{ font: "600 10.5px system-ui", letterSpacing: "0.08em", textTransform: "uppercase",
+              color: C.muted, margin: "14px 0 6px" }}>For comparison</div>
+          )}
+          <MethodCard method={m} kind={kind} table={table} st={st} set={set}
+            designCurrent={designCurrent} open={!!openCards[m.value]} mine={m.value === chosen}
             onToggle={() => toggle(m.value)} vdMin={vdMin} />
-        ))}
+        </React.Fragment>))}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button className="btn" onClick={() => setOpenCards({ air: true, duct: true, ground: true })}>
             Show all working
@@ -1000,7 +1117,7 @@ function LvSizing({ kind, table, designCurrent, st, set, firstCode = 3, vdMin = 
       </div>
     </Section>
 
-    <Section code={code(2)} title="The tables these numbers came from">
+    <Section code={code(3)} title="The tables these numbers came from">
       <Sel label="Show the lookups for" value={refMethod}
         onChange={setRefMethod} options={METHODS} />
       <div style={{ width: "100%" }}>
@@ -1144,7 +1261,7 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
         CABLE SIZING — DC STRING / ARRAY (H1Z2Z2-K COPPER, XLPO, 2 LOADED CONDUCTORS)
       </div>
       <WorkbookButton onClick={exportXlsx} what="The DC calculation for all three installation methods and the volt drop." />
-      <StandardBar stds={[STD.lv, STD.r]} what="every table in C5, and the resistance in C6," />
+      <StandardBar stds={[STD.lv, STD.r]} what="every table in C6, and the resistance in C7," />
 
       {standalone ? (
         /* Nothing upstream to import from, so these are plain inputs.
@@ -1215,7 +1332,7 @@ export function CableDcTab({ mod, elec, st, set, standalone = false }) {
 
       <LvSizing kind="dc" table={DC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={3} vdMin={vdMin} />
 
-      <Section code="C6" title="Voltage drop and power loss">
+      <Section code="C7" title="Voltage drop and power loss">
         <Ask hint="The IEC 60228 table, unless you have the cable maker's figure.">
           <Sel width="100%" label="Resistance source" value={st.rMode}
             onChange={(v) => set({ ...st, rMode: v })}
@@ -1396,7 +1513,7 @@ export function CableAcTab({ inv, setInv, st, set, standalone = false, layout = 
 
       <LvSizing kind="ac" table={AC_CCC} designCurrent={iDesign} st={st} set={set} firstCode={2} vdMin={vdMin} />
 
-      <Section code="C5" title="Voltage drop and power loss">
+      <Section code="C6" title="Voltage drop and power loss">
         <Sel label="Impedance source" value={st.rMode}
           onChange={(v) => set({ ...st, rMode: v })}
           options={[
@@ -1659,7 +1776,30 @@ export function CableMvTab({ st, set, layout = null }) {
           why="This is the whole reason MV collection exists. The same 352 kVA that needs 490 A at 415 V needs 6.2 A at 33 kV, so a ring serving fifty inverters still fits in a cable a person can pull. Use the inverter's AC output at the site's design ambient, not its nameplate — thermal derating at 45 °C is real and reduces the ring current." />
       </Section>
 
-      <Section code="C2" title="Installation parameters — both capacity tables follow these">
+      <Section code="C2" title="How the cable is installed, and the ground it is in">
+        {(() => {
+          const kinds = [...new Set(st.runs.map((r) => r.install))];
+          const value = kinds.length === 1 ? kinds[0] : null;
+          return (
+            <InstallPicker value={value}
+              onChange={(v) => set({ ...st, refInstall: v, runs: st.runs.map((r) => ({ ...r, install: v })) })}
+              options={[
+                { value: "duct", label: "Buried in a duct",
+                  blurb: "Pulled through a duct laid in a trench and backfilled.",
+                  when: "Protected and replaceable without digging; usual under roads and crossings.",
+                  ref: "IEC 60502-2 Table B.3, in ducts" },
+                { value: "direct", label: "Buried directly",
+                  blurb: "Laid straight in the trench on sand, with warning tape above, and backfilled.",
+                  when: "The higher rating and the cheaper trench, but no protection and a dig to replace.",
+                  ref: "IEC 60502-2 Table B.3, direct in ground" },
+              ]}
+              note={value ? <>Every run in the ring runs table is set to this. A run can still be changed on its own
+                there, for a road crossing in duct on an otherwise direct-buried route, say.</>
+                : <>The runs are mixed ({st.runs.filter((r) => r.install === "duct").length} in duct,
+                  {" "}{st.runs.filter((r) => r.install !== "duct").length} direct). Pick one to set them all, or
+                  leave them and set each run in the ring runs table.</>} />
+          );
+        })()}
         <Num label="Ground temperature" unit="°C" value={st.tGnd} step={1}
           onChange={(v) => set({ ...st, tGnd: v })} />
         <Num label="Burial depth" unit="m" value={st.depth} step={0.05}

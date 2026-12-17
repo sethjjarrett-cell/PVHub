@@ -482,6 +482,13 @@ Deliberate engineering decisions, each stated in the UI's own text:
   `st.multiTrench` gates every trench control and forces `trenches: 1` in `evaluateRow`
   when off, which is the conservative reading. Do not make trenching default — it answers
   a question most runs never ask.
+- **The installation method is picked from pictures, and the other methods stay on screen.**
+  The first LV section is `InstallPicker`: one card per method with a cross-section
+  (`InstallSketch`), a line on what it is, a line on when it is used, and its IEC reference
+  method, so nobody has to know that D2 means direct buried. The pick is `st.method`; it orders
+  the cards (yours first, marked, the others under "For comparison"), chooses the tables shown,
+  greys the site inputs only the comparison uses, and moves the volt drop to its size. The MV
+  tab's two-card version sets every run's method at once and says when the runs are mixed.
 - **Every calculated figure is overridable, and an override never hides what it
   replaced.** `applyOverride` keeps the table value on the bracket as `auto`, so the
   chip carries the old number struck through beneath the new one and the table row
