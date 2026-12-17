@@ -1,9 +1,9 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
-import { EDITION_NAME } from "./edition.js";
+import { EDITION_NAME, IS_TOOLS } from "./edition.js";
 
-document.title = `${EDITION_NAME} \u2014 PV Design Tools`;
+document.title = IS_TOOLS ? EDITION_NAME : `${EDITION_NAME} \u2014 PV Design Tools`;
 
 function boot() {
   createRoot(document.getElementById("root")).render(<App />);
